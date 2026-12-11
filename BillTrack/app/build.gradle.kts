@@ -1,3 +1,5 @@
+val buildNum = (project.findProperty("buildNum") as String?)?.toIntOrNull() ?: 3
+
 plugins { id("com.android.application") }
 
 android {
@@ -8,8 +10,8 @@ android {
         applicationId = "com.shadow.billtrack"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.0"
+        versionCode = buildNum
+        versionName = "1.$buildNum"
     }
 
     // Fixed key so new builds install over old ones without wiping your data

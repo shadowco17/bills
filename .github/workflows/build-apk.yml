@@ -31,7 +31,7 @@ jobs:
           if [ -z "$KEYSTORE_B64" ]; then echo "The KEYSTORE_B64 secret is missing. Add it in Settings > Secrets and variables > Actions."; exit 1; fi
           echo "$KEYSTORE_B64" | base64 -d > app/billtrack.keystore
       - name: Build
-        run: gradle assembleDebug
+        run: gradle assembleDebug -PbuildNum=${{ github.run_number }}
       - name: Rename
         run: cp app/build/outputs/apk/debug/app-debug.apk BillTrack.apk
       - uses: actions/upload-artifact@v4
@@ -41,4 +41,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "build-${{ github.run_number }}" BillTrack.apk --title "BillTrack build ${{ github.run_number }}" --notes "Install BillTrack.apk on your phone."
+        run: gh release create "v1.${{ github.run_number }}" BillTrack.apk --title "Shadow Coin v1.${{ github.run_number }}" --notes "Install BillTrack.apk on your phone."
