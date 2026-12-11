@@ -160,6 +160,25 @@ form.add > * { min-width: 0; }
 .ctot div { display: flex; justify-content: space-between; gap: 10px; }
 .ctot .total { align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); color: var(--fg); }
 .ctot .total .num { font-size: 22px; font-weight: 600; }
+.ctot .count { font-size: 12px; color: var(--muted); margin-left: 6px; font-family: var(--f-num); }
+.cmp { display: grid; gap: 8px; }
+.crow2 { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.crow2 .cname { font-weight: 600; font-size: 14px; }
+.crow2 .cval { font-family: var(--f-num); font-size: 15px; text-align: right; }
+.crow2 .cmeta { font-size: 12px; color: var(--muted); }
+.crow2 .cchg { font-size: 12px; font-family: var(--f-num); text-align: right; }
+.cchg.good { color: var(--teal); } .cchg.bad { color: var(--bad); } .cchg.flat { color: var(--muted); }
+.bars { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; align-items: end; height: 46px; margin-top: 6px; }
+.bars div { display: grid; gap: 3px; align-content: end; height: 100%; }
+.bars i { display: block; background: var(--teal-deep); border-radius: 4px 4px 0 0; min-height: 2px; }
+.bars div.now i { background: var(--teal); }
+.bars span { font-size: 10px; color: var(--muted); text-align: center; }
+.stn { display: grid; grid-template-columns: 1fr 84px auto auto; gap: 6px; align-items: center; }
+.stn > * { min-width: 0; }
+.stn input { padding: 8px 10px; font-family: var(--f-num); }
+.stn .sname { font-weight: 600; font-size: 14px; }
+.stn .smeta { font-size: 11px; color: var(--muted); }
+.pline { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .mini-left { font-family: var(--f-num); font-size: 12px; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--teal) 14%, transparent); white-space: nowrap; }
 .mini-left.neg { background: color-mix(in srgb, var(--bad) 16%, transparent); }
 
@@ -218,6 +237,13 @@ form.add > * { min-width: 0; }
       <h3>Groceries</h3><div id="groceryMini"></div>
       <h3>Gas</h3><div id="gasMini"></div>
     </div>
+    <h2>Compared to last month</h2>
+    <div class="seg" role="group" aria-label="Compare">
+      <button type="button" id="cmpSoFar" aria-pressed="true">Month so far</button>
+      <button type="button" id="cmpFull" aria-pressed="false">Full months</button>
+    </div>
+    <p class="note" id="cmpNote"></p>
+    <div class="cmp" id="cmpList"></div>
     <p class="note" id="resetNote"></p>
   </section>
 
@@ -250,11 +276,26 @@ form.add > * { min-width: 0; }
       <div class="field"><label for="gasBudget">Monthly gas budget</label><input id="gasBudget" type="number" inputmode="decimal" step="0.01" min="0"></div>
       <div id="gasFull"></div>
       <form class="grid2" id="gasForm">
+        <div class="field full"><label for="gasSt">Station</label>
+          <div class="row"><select id="gasSt" style="flex:1"></select><button class="btn ghost sm" type="button" id="openStations">Stations</button></div>
+        </div>
+        <div class="pline full" id="gasPrice"></div>
         <div class="field"><label for="gasAmt">Fill-up cost</label><input id="gasAmt" type="number" inputmode="decimal" step="0.01" min="0" required></div>
-        <div class="field"><label for="gasGal">Gallons (optional)</label><input id="gasGal" type="number" inputmode="decimal" step="0.001" min="0"></div>
+        <div class="field"><label for="gasGal">Gallons</label><input id="gasGal" type="number" inputmode="decimal" step="0.001" min="0" placeholder="Optional"></div>
         <button class="btn full" type="submit">Log fill-up</button>
       </form>
       <div class="list" id="gasList"></div>
+    </div>
+
+    <h2>Income this month</h2>
+    <div class="card">
+      <div class="split"><span>Received so far</span><span class="num pos" id="incTotal">$0.00</span></div>
+      <form class="row" id="incForm">
+        <input id="incAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Extra income" required aria-label="Income amount">
+        <button class="btn" type="submit">Add</button>
+      </form>
+      <div class="list" id="incList"></div>
+      <p class="note" id="incNote"></p>
     </div>
 
     <h2>Planned purchases</h2>
@@ -292,6 +333,7 @@ form.add > * { min-width: 0; }
         </div>
         <div class="field" id="anchorField"><label for="payAnchor">A recent payday</label><input id="payAnchor" type="date"></div>
         <div class="field"><span class="lbl">Next payday</span><div class="num pos" id="nextPay" style="padding:10px 0">—</div></div>
+        <div class="field full"><label for="payAmt">Paycheck amount (for income history)</label><input id="payAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 1200"></div>
       </div>
     </div>
     <div class="group" id="remindWrap">
@@ -362,13 +404,30 @@ form.add > * { min-width: 0; }
     </div>
     <p class="note">Picking a state fills in its statewide rates. Add your city or county rate on top, and check a receipt once to dial it in.</p>
     <datalist id="storeList"><option value="Walmart"><option value="Kroger"><option value="Aldi"><option value="H-E-B"><option value="Costco"><option value="Target"><option value="Sam's Club"><option value="Publix"><option value="Meijer"><option value="Whole Foods"><option value="Trader Joe's"><option value="Dollar General"></datalist>
-    <div class="list" id="calcRows"></div>
+    <form id="calcForm" novalidate style="display:grid"><div class="list" id="calcRows"></div><button type="submit" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">Next</button></form>
     <button class="btn ghost" id="calcAdd" type="button">+ Add item</button>
     <div class="ctot" id="calcTot"></div>
     <div class="row">
       <button class="btn" id="calcLog" type="button" style="flex:1">Log as grocery trip</button>
       <button class="btn ghost" id="calcClear" type="button">Clear list</button>
     </div>
+  </div>
+</div>
+
+<!-- Gas stations -->
+<div class="sheet" id="stSheet" hidden role="dialog" aria-modal="true" aria-labelledby="stTitle">
+  <div class="sheet-back" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="stTitle">Gas stations</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+    <div class="list" id="stList"></div>
+    <form class="grid2" id="stForm">
+      <div class="field full"><label for="stName">Name</label><input id="stName" required placeholder="e.g. Sam's Club Speedway"></div>
+      <div class="field"><label for="stClub">Sam's Club # (optional)</label><input id="stClub" inputmode="numeric" placeholder="e.g. 4870"></div>
+      <div class="field"><label for="stGrade">Fuel</label><select id="stGrade"><option>Unleaded</option><option>Premium</option><option>Diesel</option></select></div>
+      <div class="field full"><label for="stPrice">Price per gallon</label><input id="stPrice" type="number" inputmode="decimal" step="0.001" min="0" placeholder="Leave blank to pull it (Sam's only)"></div>
+      <button class="btn full" type="submit">Add station</button>
+    </form>
+    <p class="note">With a Sam's Club number the app pulls that club's posted price (the number is in the club's web address, like samsclub.com/club/4870). For any other station, type the pump price once and update it when it changes. Fill-ups then work out the gallons for you.</p>
   </div>
 </div>
 
@@ -472,6 +531,7 @@ function makeBill({ name, amount, repeat, every, date, count, match }) {
 function blankState(keep) {
   return { sample: false, balance: 0, payFreq: keep?.payFreq || "biweekly", payAnchor: keep?.payAnchor || "", remindTime: keep?.remindTime || "09:00",
     groceryBudget: 0, gasBudget: 0, month: curMonth, bills: [], groceries: [], gas: [], plans: [], inbox: [],
+    stations: keep?.stations || [], income: [], hist: {}, payAmt: keep?.payAmt || 0, gasStation: keep?.gasStation || "",
     calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null };
 }
 function sampleState() {
@@ -525,6 +585,7 @@ if (!S) {
 }
 S.gas ||= []; S.inbox ||= []; S.gasBudget ??= 0; S.remindTime ||= "09:00";
 S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= [];
+S.stations ||= []; S.income ||= []; S.hist ||= {}; S.payAmt ??= 0; S.gasStation ??= "";
 
 var syncT;
 function syncReminders() {
@@ -534,10 +595,41 @@ function syncReminders() {
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} syncReminders(); };
 
+/* ---------- history: monthly totals per category ---------- */
+const prevMonth = (key, n = 1) => { const i = mIdx(key) - n; return Math.floor(i / 12) + "-" + String(i % 12 + 1).padStart(2, "0"); };
+const dayOf = s => +s.slice(8, 10);
+function logTotal(list, m, upto) { return list.filter(g => g.month === m && (!upto || dayOf(g.date) <= upto)).reduce((a, g) => a + g.amount, 0); }
+function billsTotal(m) {
+  const [ms, me] = monthBounds(m);
+  return S.bills.reduce((a, b) => a + occsBetween(b, ms, me).reduce((x, o) => x + itemFor(b, o.k, o.d).amt, 0), 0);
+}
+// paychecks from the pay schedule count as income on days the bank wasn't linked (bank deposits are logged instead)
+function paycheckTotal(m, upto) {
+  if (!S.payAmt) return 0;
+  const [ms, me] = monthBounds(m), linked = bankLinked() ? parse(S.bank.linkedAt) : null;
+  let n = 0;
+  for (let d = new Date(ms); d <= me && d <= today; d = addDays(d, 1)) {
+    if (upto && d.getDate() > upto) break;
+    if (linked && d >= linked) continue;
+    if (isPayday(d)) n++;
+  }
+  return n * S.payAmt;
+}
+function incomeTotal(m, upto) { return logTotal(S.income, m, upto) + paycheckTotal(m, upto); }
+function catTotal(cat, m, upto) {
+  const h = !upto && S.hist[m];
+  if (h && h[cat] != null) return h[cat];
+  if (cat === "bills") return billsTotal(m);
+  if (cat === "groc") return logTotal(S.groceries, m, upto);
+  if (cat === "gas") return logTotal(S.gas, m, upto);
+  return incomeTotal(m, upto);
+}
+
 /* new month: clear "count now" buys, drop finished payment plans, trim old logs */
 function monthRollover() {
   if (S.month === curMonth) return false;
   const [ms] = monthBounds(curMonth);
+  if (S.month && S.month < curMonth) S.hist[S.month] = { bills: billsTotal(S.month), groc: logTotal(S.groceries, S.month), gas: logTotal(S.gas, S.month), inc: incomeTotal(S.month) };
   S.plans = S.plans.filter(p => p.mode !== "now");
   S.bills = S.bills.filter(b => {
     const mk = maxK(b);
@@ -545,9 +637,12 @@ function monthRollover() {
     let allPaid = true; for (let k = 0; k <= mk; k++) if (!isPaidK(b, k)) { allPaid = false; break; }
     return !(allPaid && occDate(b, mk) < ms);
   });
-  const keep = monthKey(new Date(ms.getFullYear(), ms.getMonth() - 3, 1));
+  const keep = monthKey(new Date(ms.getFullYear(), ms.getMonth() - 13, 1));
   S.groceries = S.groceries.filter(g => g.month >= keep);
   S.gas = S.gas.filter(g => g.month >= keep);
+  S.income = S.income.filter(g => g.month >= keep);
+  const hk = monthKey(new Date(ms.getFullYear(), ms.getMonth() - 24, 1));
+  Object.keys(S.hist).forEach(k => { if (k < hk) delete S.hist[k]; });
   S.inbox = S.inbox.filter(t => t.date >= iso(addDays(today, -40)));
   S.month = curMonth;
   save();
@@ -612,7 +707,7 @@ function http(method, url, headers = {}, body = "") {
 }
 
 /* ---------- SimpleFIN bank link ---------- */
-const bankLinked = () => !!(S.bank && S.bank.access);
+function bankLinked() { return !!(S.bank && S.bank.access); }
 let syncing = false;
 function accessParts() {
   const u = new URL(S.bank.access);
@@ -653,13 +748,19 @@ function processTxns(txns) {
   const seen = new Set(S.bank.seen || []);
   const [ms] = monthBounds(curMonth);
   const linked = parse(S.bank.linkedAt) || today;
-  const res = { paid: 0, groc: 0, gas: 0, inbox: 0 };
+  const res = { paid: 0, groc: 0, gas: 0, inbox: 0, inc: 0 };
   txns.slice().sort((a, b) => a.posted - b.posted).forEach(t => {
     if (!t.id || seen.has(t.id) || t.pending) return;
     seen.add(t.id);
-    const amt = parseFloat(t.amount); if (!(amt < 0)) return;
-    const a = Math.round(-amt * 100) / 100, date = new Date(t.posted * 1000); date.setHours(0,0,0,0);
+    const amt = parseFloat(t.amount);
+    const date = new Date(t.posted * 1000); date.setHours(0,0,0,0);
     const desc = [t.payee, t.description, t.memo].filter(Boolean).join(" ");
+    if (amt > 0) {
+      if (date >= ms && date >= linked && !/transfer|refund|reversal|round ?up/i.test(desc)) { S.income.push({ id: uid(), amount: Math.round(amt * 100) / 100, month: monthKey(date), date: iso(date), src: cleanDesc(desc), bank: t.id }); res.inc++; }
+      return;
+    }
+    if (!(amt < 0)) return;
+    const a = Math.round(-amt * 100) / 100;
     const low = " " + desc.toLowerCase() + " ";
     const hit = matchBill(low, a, date);
     if (hit) {
@@ -692,7 +793,7 @@ async function bankSync(manual) {
       S.bank.accountId = pick ? pick.id : "";
     }
     const acct = accts.find(a => a.id === S.bank.accountId);
-    let res = { paid: 0, groc: 0, gas: 0, inbox: 0 };
+    let res = { paid: 0, groc: 0, gas: 0, inbox: 0, inc: 0 };
     if (acct) {
       const bal = parseFloat(acct["available-balance"] ?? acct.balance);
       if (!isNaN(bal)) S.balance = Math.round(bal * 100) / 100;
@@ -700,7 +801,7 @@ async function bankSync(manual) {
     }
     S.bank.lastSync = Date.now();
     S.bank.error = (data.errors || []).join(" ");
-    const parts = [res.paid && `${res.paid} bill${res.paid > 1 ? "s" : ""} paid`, res.groc && `${res.groc} grocery`, res.gas && `${res.gas} gas`, res.inbox && `${res.inbox} to review`].filter(Boolean);
+    const parts = [res.paid && `${res.paid} bill${res.paid > 1 ? "s" : ""} paid`, res.groc && `${res.groc} grocery`, res.gas && `${res.gas} gas`, res.inc && `${res.inc} deposit${res.inc > 1 ? "s" : ""}`, res.inbox && `${res.inbox} to review`].filter(Boolean);
     commit(parts.length ? "Bank synced: " + parts.join(", ") : manual ? "Bank synced" : "");
   } catch (e) {
     S.bank.error = e.message; save(); render();
@@ -868,6 +969,100 @@ function renderLists() {
   }).join("") : '<div class="empty">Nothing planned.</div>';
 }
 
+let cmpMode = "sofar";
+const CATS = [["bills", "Bills", false], ["groc", "Groceries", false], ["gas", "Gas", false], ["inc", "Income", true]];
+function renderCompare() {
+  const d = today.getDate(), lastDays = monthBounds(prevMonth(curMonth))[1].getDate();
+  const soFar = cmpMode === "sofar";
+  const A = soFar ? curMonth : prevMonth(curMonth), B = prevMonth(A);
+  const upto = soFar ? Math.min(d, lastDays) : 0;
+  $("cmpSoFar").setAttribute("aria-pressed", soFar); $("cmpFull").setAttribute("aria-pressed", !soFar);
+  $("cmpNote").textContent = soFar
+    ? `${mName(curMonth).split(" ")[0]} 1–${d} vs ${mName(B).split(" ")[0]} 1–${upto}. Bills compare whole months.`
+    : `All of ${mName(A)} vs all of ${mName(B)}.`;
+  const months = [5, 4, 3, 2, 1, 0].map(n => prevMonth(curMonth, n));
+  $("cmpList").innerHTML = CATS.map(([cat, label, isInc]) => {
+    const a = catTotal(cat, A, cat === "bills" ? 0 : upto), b = catTotal(cat, B, cat === "bills" ? 0 : upto);
+    const diff = a - b, pct = b > 0.005 ? diff / b * 100 : null;
+    let chg, cls;
+    if (Math.abs(diff) < 0.005) { chg = "Same as before"; cls = "flat"; }
+    else {
+      const up = diff > 0;
+      cls = (up === isInc) ? "good" : "bad";
+      chg = `${up ? "Up" : "Down"} ${pct == null ? "" : Math.abs(pct).toFixed(pct && Math.abs(pct) < 10 ? 1 : 0) + "% · "}${up ? "+" : "−"}${fmt(Math.abs(diff))}`;
+      if (pct == null) chg = `${up ? "+" : "−"}${fmt(Math.abs(diff))} (nothing last time)`;
+    }
+    const vals = months.map(m => catTotal(cat, m, 0)), max = Math.max(...vals, 0.01);
+    return `<div class="crow2">
+      <span class="cname">${label}</span><span class="cval">${fmt(a)}</span>
+      <span class="cmeta">was ${fmt(b)}</span><span class="cchg ${cls}">${chg}</span>
+      <div class="bars" aria-label="${label}, last 6 months">${months.map((m, i) => `<div class="${m === curMonth ? "now" : ""}" title="${mName(m)}: ${fmt(vals[i])}"><i style="height:${Math.round(vals[i] / max * 30)}px"></i><span>${mName(m).slice(0, 3)}</span></div>`).join("")}</div>
+    </div>`;
+  }).join("");
+}
+function renderIncome() {
+  const list = S.income.filter(g => g.month === curMonth).slice().reverse();
+  const pay = paycheckTotal(curMonth, 0);
+  $("incTotal").textContent = fmt(incomeTotal(curMonth));
+  $("incList").innerHTML = (pay ? `<div class="item"><span></span><div><div class="name" style="font-weight:500">Paychecks</div><div class="meta">From your pay schedule · ${fmt(S.payAmt)} each</div></div><span class="amt">${fmt(pay)}</span></div>` : "") +
+    list.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.src || "Income")}</div><div class="meta">${short(parse(g.date))}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete income" data-delinc="${g.id}">×</button></div></div>`).join("");
+  $("incNote").textContent = bankLinked() ? "Deposits from your bank are added here on sync." : S.payAmt ? "Paychecks count on each payday. Add side money or extra checks above." : "Set your paycheck amount in Settings so paydays count as income.";
+}
+
+/* ---------- gas stations ---------- */
+const stById = id => S.stations.find(s => s.id === id);
+let gasGalManual = false;
+function renderGasStations() {
+  const sel = $("gasSt");
+  sel.innerHTML = '<option value="">No station / type gallons</option>' + S.stations.map(s => `<option value="${s.id}">${esc(s.name)}${s.price ? " · " + fmt3(s.price) : ""}</option>`).join("");
+  if (!stById(S.gasStation)) S.gasStation = "";
+  sel.value = S.gasStation;
+  renderGasPrice();
+  $("stList").innerHTML = S.stations.length ? S.stations.map(s => `<div class="stn">
+      <div><div class="sname">${esc(s.name)}</div><div class="smeta">${s.club ? `Sam's #${esc(s.club)} · ${esc(s.grade || "Unleaded")}` : "Price typed by you"}${s.at ? " · " + ago(s.at) : ""}</div></div>
+      <input type="number" inputmode="decimal" step="0.001" min="0" value="${s.price || ""}" data-stp="${s.id}" aria-label="${esc(s.name)} price per gallon" placeholder="$/gal">
+      ${s.club ? `<button class="btn ghost sm" type="button" data-stref="${s.id}">Pull</button>` : "<span></span>"}
+      <button class="del" type="button" data-stdel="${s.id}" aria-label="Remove ${esc(s.name)}">×</button></div>`).join("")
+    : '<div class="empty">No stations yet. Add the ones you use.</div>';
+}
+const fmt3 = n => "$" + n.toFixed(3);
+function renderGasPrice() {
+  const s = stById(S.gasStation), el = $("gasPrice");
+  if (!s) { el.innerHTML = ""; el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = `<span>${s.price ? `<span class="num pos">${fmt3(s.price)}/gal</span> · ${s.loading ? "pulling price…" : s.at ? "updated " + ago(s.at) : "typed by you"}` : s.loading ? "Pulling price…" : "No price yet. Tap Stations to type one."}${s.err ? ` · <span style="color:var(--warn)">${esc(s.err)}</span>` : ""}</span>
+    ${s.club ? `<button class="btn ghost sm" type="button" data-stref="${s.id}" ${s.loading ? "disabled" : ""}>Refresh</button>` : ""}`;
+  autoGallons();
+}
+function autoGallons() {
+  const s = stById(S.gasStation), amt = num($("gasAmt").value);
+  if (gasGalManual) return;
+  $("gasGal").value = s && s.price && amt ? (Math.round(amt / s.price * 1000) / 1000) : "";
+  $("gasGal").placeholder = s && s.price ? "Auto from price" : "Optional";
+}
+function parseSamsPrice(html, grade) {
+  const g = (grade || "Unleaded").replace(/[^a-z]/gi, "");
+  let m = html.match(new RegExp(g + "\\s+(\\d+)\\.(\\d{2})\\s+dollars\\s+and\\s+(\\d)\\s+tenths", "i"));
+  if (m) return parseFloat(`${m[1]}.${m[2]}${m[3]}`);
+  m = html.match(new RegExp('"(?:gradeName|name|fuelType|displayName)"\\s*:\\s*"' + g + '"[^{}]{0,400}?"(?:price|displayPrice|amount)"\\s*:\\s*"?\\$?(\\d+\\.\\d+)', "i"));
+  if (m) return parseFloat(m[1]);
+  m = html.match(new RegExp('"(?:price|displayPrice|amount)"\\s*:\\s*"?\\$?(\\d+\\.\\d+)"?[^{}]{0,400}?"(?:gradeName|name|fuelType|displayName)"\\s*:\\s*"' + g + '"', "i"));
+  if (m) return parseFloat(m[1]);
+  m = html.replace(/<[^>]+>/g, " ").match(new RegExp(g + "[^\\d$]{0,80}\\$?\\s*(\\d\\.\\d{2,3})", "i"));
+  return m ? parseFloat(m[1]) : NaN;
+}
+async function pullStation(id, quiet) {
+  const s = stById(id); if (!s || !s.club || s.loading) return;
+  s.loading = true; s.err = ""; renderGasStations();
+  try {
+    const r = await http("GET", `https://www.samsclub.com/club/${encodeURIComponent(s.club)}`, { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", "Accept": "text/html", "Accept-Language": "en-US" });
+    const p = r.status === 200 ? parseSamsPrice(r.body, s.grade) : NaN;
+    if (p > 1 && p < 10) { s.price = Math.round(p * 1000) / 1000; s.at = Date.now(); if (!quiet) toast(`${s.name}: ${fmt3(s.price)}/gal`); }
+    else { s.err = s.price ? "couldn't pull, using last price" : "couldn't pull, type the price"; if (!quiet) toast("Couldn't pull the price. Type it in Stations."); }
+  } catch (e) { s.err = "couldn't pull"; }
+  s.loading = false; save(); renderGasStations();
+}
+
 function render() {
   const a = document.activeElement;
   if (a !== $("balance")) $("balance").value = S.balance;
@@ -877,8 +1072,10 @@ function render() {
   if (a !== $("gBudget")) $("gBudget").value = S.groceryBudget;
   if (a !== $("gasBudget")) $("gasBudget").value = S.gasBudget;
   $("remindTime").value = S.remindTime;
+  if (a !== $("payAmt")) $("payAmt").value = S.payAmt || "";
   $("remindWrap").hidden = !window.Android;
-  renderSummary(); renderLists(); renderBank();
+  renderSummary(); renderLists(); renderBank(); renderIncome(); renderCompare();
+  if (!a || !a.dataset || !a.dataset.stp) renderGasStations();
 }
 
 let tt;
@@ -1035,22 +1232,63 @@ $("gForm").addEventListener("submit", e => {
 });
 $("gasForm").addEventListener("submit", e => {
   e.preventDefault();
-  S.gas.push({ id: uid(), amount: num($("gasAmt").value), gallons: Math.round(parseFloat($("gasGal").value || 0) * 1000) / 1000, month: curMonth, date: iso(today), station: "" });
-  e.target.reset(); commit("Fill-up logged");
+  const st = stById(S.gasStation);
+  S.gas.push({ id: uid(), amount: num($("gasAmt").value), gallons: Math.round(parseFloat($("gasGal").value || 0) * 1000) / 1000, month: curMonth, date: iso(today), station: st ? st.name : "" });
+  $("gasAmt").value = ""; $("gasGal").value = ""; gasGalManual = false; commit("Fill-up logged");
 });
+$("gasAmt").addEventListener("input", autoGallons);
+$("gasGal").addEventListener("input", e => { gasGalManual = e.target.value !== ""; if (!gasGalManual) autoGallons(); });
+$("gasSt").addEventListener("change", e => {
+  S.gasStation = e.target.value; gasGalManual = false; save(); renderGasPrice();
+  const s = stById(S.gasStation);
+  if (s && s.club && Date.now() - (s.at || 0) > 3 * 3600e3) pullStation(s.id, true);
+});
+$("gasForm").addEventListener("click", e => { const t = e.target.closest("[data-stref]"); if (t) pullStation(t.dataset.stref); });
+$("openStations").addEventListener("click", () => { renderGasStations(); openSheet("stSheet"); });
+$("stForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const club = $("stClub").value.replace(/\D/g, ""), price = parseFloat($("stPrice").value) || 0;
+  const s = { id: uid(), name: $("stName").value.trim(), club, grade: $("stGrade").value, price: Math.round(price * 1000) / 1000, at: price ? 0 : 0 };
+  S.stations.push(s); S.gasStation = s.id; gasGalManual = false;
+  e.target.reset(); save(); renderGasStations(); toast("Station added");
+  if (club && !price) pullStation(s.id);
+});
+$("stList").addEventListener("input", e => {
+  const s = stById(e.target.dataset.stp); if (!s) return;
+  s.price = Math.round((parseFloat(e.target.value) || 0) * 1000) / 1000; s.at = 0; s.err = "";
+  save(); renderGasPrice();
+  const o = [...$("gasSt").options].find(x => x.value === s.id); if (o) o.textContent = s.name + (s.price ? " · " + fmt3(s.price) : "");
+});
+$("stList").addEventListener("change", () => renderGasStations());
+$("stList").addEventListener("click", e => {
+  const r = e.target.closest("[data-stref]"); if (r) { pullStation(r.dataset.stref); return; }
+  const d = e.target.closest("[data-stdel]"); if (!d) return;
+  S.stations = S.stations.filter(s => s.id !== d.dataset.stdel); save(); renderGasStations();
+});
+
+/* ---------- income ---------- */
+$("incForm").addEventListener("submit", e => {
+  e.preventDefault();
+  S.income.push({ id: uid(), amount: num($("incAmt").value), month: curMonth, date: iso(today), src: "Extra income" });
+  e.target.reset(); commit("Income added");
+});
+$("incList").addEventListener("click", e => { const t = e.target.closest("[data-delinc]"); if (t) { S.income = S.income.filter(x => x.id !== t.dataset.delinc); commit("Income removed"); } });
+$("payAmt").addEventListener("input", e => { S.payAmt = num(e.target.value); save(); renderIncome(); renderCompare(); });
+$("cmpSoFar").addEventListener("click", () => { cmpMode = "sofar"; renderCompare(); });
+$("cmpFull").addEventListener("click", () => { cmpMode = "full"; renderCompare(); });
 
 /* ---------- shopping calculator ---------- */
 $("cState").innerHTML = '<option value="">Pick your state</option>' + Object.entries(STATES).sort((a, b) => a[1][0].localeCompare(b[1][0])).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join("");
 function calcTotals() {
-  let sub = 0, tax = 0;
-  S.calc.items.forEach(it => { const line = num(it.price) * (parseFloat(it.qty) || 0); sub += line; tax += line * ((it.type === "food" ? S.calc.food : S.calc.other) || 0) / 100; });
+  let sub = 0, tax = 0, count = 0;
+  S.calc.items.forEach(it => { const q = parseFloat(it.qty) || 0, line = num(it.price) * q; if (num(it.price) > 0) count += q; sub += line; tax += line * ((it.type === "food" ? S.calc.food : S.calc.other) || 0) / 100; });
   tax = Math.round(tax * 100) / 100;
-  return { sub, tax, total: sub + tax };
+  return { sub, tax, total: sub + tax, count: Math.round(count * 100) / 100 };
 }
 function renderCalcRows() {
   $("calcRows").innerHTML = S.calc.items.length ? S.calc.items.map((it, i) => `<div class="crow">
-      <input id="cp-${i}" data-ci="${i}" data-f="price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Price" value="${it.price}" aria-label="Item ${i + 1} price">
-      <input id="cq-${i}" data-ci="${i}" data-f="qty" type="number" inputmode="decimal" step="1" min="0" value="${it.qty}" aria-label="Item ${i + 1} quantity">
+      <input id="cp-${i}" data-ci="${i}" data-f="price" type="number" inputmode="decimal" enterkeyhint="next" step="0.01" min="0" placeholder="Price" value="${it.price}" aria-label="Item ${i + 1} price">
+      <input id="cq-${i}" data-ci="${i}" data-f="qty" type="number" inputmode="decimal" enterkeyhint="next" step="1" min="0" value="${it.qty}" aria-label="Item ${i + 1} quantity">
       <button class="tbtn ${it.type === "food" ? "food" : ""}" type="button" data-ct="${i}" aria-label="Item ${i + 1} tax type">${it.type === "food" ? "Food" : "Other"}</button>
       <button class="del" type="button" data-cd="${i}" aria-label="Remove item ${i + 1}">×</button></div>`).join("")
     : '<div class="empty">Add items as you shop. Mark each one Food or Other so it gets the right tax.</div>';
@@ -1063,7 +1301,7 @@ function renderCalcTotals() {
   $("calcTot").innerHTML = `
     <div><span>Subtotal</span><span class="num">${fmt(T.sub)}</span></div>
     <div><span>Tax (food ${S.calc.food || 0}% · other ${S.calc.other || 0}%)</span><span class="num">${fmt(T.tax)}</span></div>
-    <div class="total"><span>Total <span class="num">${fmt(T.total)}</span></span><span class="mini-left ${after >= 0 ? "pos" : "neg"}" title="Left over before payday if you buy this">Leftover ${fmt(after)}</span></div>
+    <div class="total"><span>Total <span class="num">${fmt(T.total)}</span><span class="count">${T.count} item${T.count === 1 ? "" : "s"}</span></span><span class="mini-left ${after >= 0 ? "pos" : "neg"}" title="Left over before payday if you buy this">Leftover ${fmt(after)}</span></div>
     <div><span>Grocery budget after</span><span class="num ${budgetAfter >= 0 ? "" : "neg"}">${fmt(budgetAfter)}</span></div>`;
   $("calcLog").disabled = T.total <= 0;
 }
@@ -1086,7 +1324,16 @@ $("calcRows").addEventListener("input", e => {
   const i = e.target.dataset.ci; if (i == null) return;
   S.calc.items[+i][e.target.dataset.f] = e.target.value; save(); renderCalcTotals();
 });
-$("calcRows").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset.f === "price") { e.preventDefault(); $("calcAdd").click(); } });
+// keyboard Go/Next: price -> its qty box -> new item
+function calcNext(el) {
+  if (!el || !el.dataset || el.dataset.ci == null) return false;
+  if (el.dataset.f === "price") { const q = $("cq-" + el.dataset.ci); if (q) { q.focus(); q.select(); } }
+  else if (+el.dataset.ci === S.calc.items.length - 1) $("calcAdd").click();
+  else { const p = $("cp-" + (+el.dataset.ci + 1)); if (p) { p.focus(); p.select(); } }
+  return true;
+}
+$("calcRows").addEventListener("keydown", e => { if ((e.key === "Enter" || e.keyCode === 13) && calcNext(e.target)) e.preventDefault(); });
+$("calcForm").addEventListener("submit", e => { e.preventDefault(); calcNext(document.activeElement); });
 $("calcRows").addEventListener("click", e => {
   const t = e.target.closest("[data-ct],[data-cd]"); if (!t) return;
   if (t.dataset.ct) { const it = S.calc.items[+t.dataset.ct]; it.type = it.type === "food" ? "other" : "food"; }
