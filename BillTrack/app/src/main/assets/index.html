@@ -160,7 +160,8 @@ form.add > * { min-width: 0; }
 .ctot div { display: flex; justify-content: space-between; gap: 10px; }
 .ctot .total { align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); color: var(--fg); }
 .ctot .total .num { font-size: 22px; font-weight: 600; }
-.ctot .count { font-size: 12px; color: var(--muted); margin-left: 6px; font-family: var(--f-num); }
+.ctot .count { font-size: 12px; color: var(--muted); margin-left: 6px; font-family: var(--f-num); white-space: nowrap; }
+.ctot .total > span:first-child { white-space: nowrap; }
 .cmp { display: grid; gap: 8px; }
 .crow2 { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .crow2 .cname { font-weight: 600; font-size: 14px; }
