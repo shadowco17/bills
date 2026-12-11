@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>Bill tracker</title>
+<meta name="claude:search" content="A phone-sized bill tracker and budget app prototype. Enter your balance and pay schedule, add monthly bills with due days and this month's actual amounts, mark them paid, track a grocery budget, and plan purchases split into per-payday chunks to see if you end up positive or negative. Resets every month. Black and teal dark interface, like a personal finance or budgeting app.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap">
+<style>
+/* Layout: one phone-width column, sticky balance + pay schedule header, three tabs (Overview / Bills / Spending) */
+:root {
+  --bg: #040807;
+  --surface: #0b1413;
+  --surface-2: #10201e;
+  --line: #1a3330;
+  --fg: #e4f1ef;
+  --muted: #7d9a96;
+  --teal: #2dd4bf;
+  --teal-deep: #0f766e;
+  --teal-ink: #022c28;
+  --bad: #f87171;
+  --warn: #fbbf24;
+  --f-display: "Sora", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", system-ui, -apple-system, sans-serif;
+  --f-num: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { background: var(--bg); color: var(--fg); }
+body { font-family: var(--f-body); font-size: 15px; line-height: 1.45; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.wrap { max-width: 480px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 96px; }
+.num { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+h1, h2 { font-family: var(--f-display); margin: 0; text-wrap: balance; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+
+header { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 16px 12px; border-bottom: 1px solid var(--line); }
+.brand { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.brand h1 { font-size: 18px; letter-spacing: -.01em; }
+.brand h1 span { color: var(--teal); }
+.sample { font-size: 11px; color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); padding: 2px 8px; border-radius: 99px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.grid2 > * { min-width: 0; }
+.field label, .lbl { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 4px; }
+input, select { width: 100%; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; min-width: 0; }
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.money-in { font-family: var(--f-num); font-size: 18px; }
+.nextpay { display: flex; flex-direction: column; justify-content: flex-end; }
+.nextpay .v { font-family: var(--f-num); font-size: 15px; padding: 10px 0; color: var(--teal); }
+
+.hero { margin-top: 18px; padding: 18px; border-radius: 16px; background: linear-gradient(160deg, var(--surface-2), var(--surface)); border: 1px solid var(--line); }
+.hero .big { font-family: var(--f-num); font-size: 40px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; margin-top: 4px; }
+.hero .big.pos { color: var(--teal); }
+.hero .big.neg { color: var(--bad); }
+.math { margin-top: 14px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.math div { display: flex; justify-content: space-between; gap: 12px; }
+.math div span:last-child { color: var(--fg); white-space: nowrap; }
+.math .sub { font-size: 12px; padding-left: 10px; }
+.math .sub span:last-child { color: var(--warn); }
+
+nav { display: flex; gap: 4px; margin-top: 12px; background: var(--surface); padding: 4px; border-radius: 12px; border: 1px solid var(--line); }
+nav button { flex: 1; background: none; border: 0; color: var(--muted); padding: 9px 4px; border-radius: 9px; font: 600 14px var(--f-body); cursor: pointer; }
+nav button[aria-selected="true"] { background: var(--teal); color: var(--teal-ink); }
+
+section { display: grid; gap: 14px; margin-top: 20px; }
+.list { display: grid; gap: 8px; }
+.item { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; border-left: 3px solid var(--line); }
+.item > * { min-width: 0; }
+.item.overdue { border-left-color: var(--bad); }
+.item.soon { border-left-color: var(--warn); }
+.item.paid { border-left-color: var(--teal-deep); }
+.item.paid .name, .item.paid .amt { opacity: .55; }
+.item .name { font-weight: 600; overflow-wrap: anywhere; }
+.item .meta { font-size: 12px; color: var(--muted); }
+.item .amt { font-family: var(--f-num); font-weight: 600; text-align: right; }
+.item .extra { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding-top: 10px; border-top: 1px solid var(--line); }
+.item .extra input { padding: 8px 10px; font-family: var(--f-num); }
+.diff { font-family: var(--f-num); font-size: 12px; white-space: nowrap; }
+.diff.up { color: var(--warn); }
+.diff.down { color: var(--teal); }
+.chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
+.chip.bad { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+.chip.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.chip.ok { background: color-mix(in srgb, var(--teal) 16%, transparent); color: var(--teal); }
+
+.check { width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--teal-deep); background: none; cursor: pointer; display: grid; place-items: center; color: var(--teal-ink); padding: 0; }
+.check[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); }
+.check svg { width: 14px; height: 14px; }
+.del { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 18px; padding: 2px 6px; line-height: 1; }
+.del:hover { color: var(--bad); }
+.amt-col { display: flex; align-items: center; gap: 4px; }
+
+form.add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px; background: var(--surface); border: 1px dashed var(--line); border-radius: 12px; }
+form.add > * { min-width: 0; }
+form.add .full { grid-column: 1 / -1; }
+.btn { background: var(--teal); color: var(--teal-ink); border: 0; border-radius: 10px; padding: 11px 14px; font: 600 14px var(--f-body); cursor: pointer; }
+.btn.ghost { background: none; color: var(--teal); border: 1px solid var(--teal-deep); }
+.btn.sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.empty { color: var(--muted); font-size: 14px; padding: 12px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
+.seg { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
+.seg button { flex: 1; background: none; border: 0; color: var(--muted); padding: 8px; border-radius: 7px; font: 600 13px var(--f-body); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--teal); }
+
+.meter { height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--teal); border-radius: 99px; transition: width .3s; }
+.meter i.over { background: var(--bad); }
+.split { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); margin-top: 6px; }
+.card { padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 10px; }
+.note { font-size: 12px; color: var(--muted); margin: 0; }
+.summary { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); padding: 0 2px; }
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--teal); color: var(--teal-ink); padding: 8px 16px; border-radius: 99px; font-weight: 600; font-size: 13px; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>Bill<span>Track</span></h1>
+      <span class="sample" id="sampleTag" hidden>Sample data</span>
+    </div>
+    <div class="grid2">
+      <div class="field">
+        <label for="balance">Balance now</label>
+        <input id="balance" class="money-in" type="number" inputmode="decimal" step="0.01">
+      </div>
+      <div class="field">
+        <label for="payFreq">I get paid</label>
+        <select id="payFreq">
+          <option value="weekly">Every week</option>
+          <option value="biweekly">Every 2 weeks</option>
+          <option value="semimonthly">1st &amp; 15th</option>
+          <option value="monthly">Once a month</option>
+        </select>
+      </div>
+      <div class="field" id="anchorField">
+        <label for="payAnchor">A recent payday</label>
+        <input id="payAnchor" type="date">
+      </div>
+      <div class="field nextpay">
+        <span class="lbl">Next payday</span>
+        <span class="v" id="nextPay">—</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="hero" aria-live="polite">
+    <div class="lbl" id="heroLbl">Left over by payday</div>
+    <div class="big" id="leftover">$0.00</div>
+    <div class="math" id="math"></div>
+  </div>
+
+  <nav role="tablist">
+    <button role="tab" id="tab-overview" aria-selected="true" data-tab="overview">Overview</button>
+    <button role="tab" id="tab-bills" aria-selected="false" data-tab="bills">Bills</button>
+    <button role="tab" id="tab-spend" aria-selected="false" data-tab="spend">Spending</button>
+  </nav>
+
+  <section id="overview">
+    <h2>Due before payday</h2>
+    <div class="list" id="upcoming"></div>
+    <h2>Grocery budget</h2>
+    <div class="card" id="groceryMini"></div>
+    <p class="note" id="resetNote"></p>
+  </section>
+
+  <section id="bills" hidden>
+    <h2>Current bills</h2>
+    <div class="summary" id="billSummary"></div>
+    <div class="list" id="billList"></div>
+    <p class="note">Usual is what the bill normally costs. Type this month's real amount when it comes in, and the leftover adjusts for the difference. Paid checks and this month's amounts reset on the 1st.</p>
+    <form class="add" id="billForm">
+      <div class="full field"><label for="bName">Bill name</label><input id="bName" required placeholder="e.g. Electric"></div>
+      <div class="field"><label for="bAmt">Usual amount</label><input id="bAmt" type="number" inputmode="decimal" step="0.01" min="0" required></div>
+      <div class="field"><label for="bDay">Due day of month</label><input id="bDay" type="number" min="1" max="31" required></div>
+      <div class="full field"><label for="bRepeat">Repeats</label>
+        <select id="bRepeat">
+          <option value="monthly">Every month</option>
+          <option value="count">For a set number of months</option>
+          <option value="once">One time</option>
+        </select>
+      </div>
+      <div class="field" id="bCountField" hidden><label for="bCount">Number of payments</label><input id="bCount" type="number" min="1" max="60" value="4"></div>
+      <div class="field" id="bStartField" hidden><label for="bStart" id="bStartLbl">First payment</label><input id="bStart" type="month"></div>
+      <p class="note full" id="bPreview" hidden></p>
+      <button class="btn full" type="submit">Add bill</button>
+    </form>
+    <div id="remindWrap" style="display:grid;gap:14px">
+      <h2>Reminders</h2>
+      <div class="card">
+        <div class="field"><label for="remindTime">Remind me at</label><input id="remindTime" type="time"></div>
+        <p class="note">Unpaid bills remind you 7 days before, 3 days before, the morning they're due, and again if they're 7 days late. Paydays get a heads-up too. Marking a bill paid stops its reminders.</p>
+        <button class="btn ghost" id="testNotif" type="button">Send a test notification</button>
+      </div>
+    </div>
+    <div class="row">
+      <button class="btn ghost" id="clearAll" type="button">Clear sample data</button>
+    </div>
+  </section>
+
+  <section id="spend" hidden>
+    <h2>Groceries this month</h2>
+    <div class="card">
+      <div class="field"><label for="gBudget">Monthly grocery budget</label><input id="gBudget" type="number" inputmode="decimal" step="0.01" min="0"></div>
+      <div id="groceryFull"></div>
+      <form class="row" id="gForm">
+        <input id="gAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Trip amount" style="flex:1" required>
+        <button class="btn" type="submit">Log trip</button>
+      </form>
+      <div class="list" id="gList"></div>
+    </div>
+
+    <h2>Planned purchases</h2>
+    <div class="list" id="planList"></div>
+    <form class="add" id="planForm">
+      <div class="full field"><label for="pName">What</label><input id="pName" required placeholder="e.g. New tires"></div>
+      <div class="field"><label for="pAmt">Cost</label><input id="pAmt" type="number" inputmode="decimal" step="0.01" min="0" required></div>
+      <div class="field" id="pDueField"><label for="pDue">Need it by</label><input id="pDue" type="date"></div>
+      <div class="full seg" role="group" aria-label="How to count it">
+        <button type="button" id="pModeSave" aria-pressed="true">Split by payday</button>
+        <button type="button" id="pModeNow" aria-pressed="false">Count now</button>
+      </div>
+      <p class="note full" id="pPreview"></p>
+      <button class="btn full" type="submit">Add to plan</button>
+    </form>
+  </section>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const KEY = "billtrack.v2";
+const DAY = 864e5;
+let today, curMonth;
+function setToday() { today = new Date(); today.setHours(0,0,0,0); curMonth = monthKey(today); }
+function monthKey(d) { return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0"); }
+const iso = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const parse = s => s ? new Date(s + "T00:00:00") : null;
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const short = d => d.toLocaleDateString("en-US",{month:"short",day:"numeric"});
+const fmt = n => (n < -0.004 ? "−$" : "$") + Math.abs(n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const uid = () => Math.random().toString(36).slice(2,9);
+const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.round(n*100)/100; };
+setToday();
+
+/* ---------- pay schedule ---------- */
+function isPayday(d) {
+  const f = S.payFreq, a = parse(S.payAnchor);
+  if (f === "semimonthly") return d.getDate() === 1 || d.getDate() === 15;
+  if (!a) return false;
+  if (f === "monthly") {
+    const last = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
+    return d.getDate() === Math.min(a.getDate(), last);
+  }
+  const step = f === "weekly" ? 7 : 14;
+  const diff = Math.round((d - a) / DAY);
+  return ((diff % step) + step) % step === 0;
+}
+// paydays p with start < p <= end
+function countPaydays(start, end) {
+  let n = 0;
+  for (let d = addDays(start, 1); d <= end; d = addDays(d, 1)) if (isPayday(d)) n++;
+  return n;
+}
+function nextPayday() {
+  for (let i = 1; i <= 62; i++) { const d = addDays(today, i); if (isPayday(d)) return d; }
+  return null;
+}
+
+/* ---------- state ---------- */
+function sampleState() {
+  return {
+    sample: true, balance: 1840, payFreq: "biweekly", payAnchor: iso(addDays(today, -5)), groceryBudget: 400, month: curMonth,
+    bills: [
+      { id: uid(), name: "Rent", amount: 950, day: 1, paidMonth: curMonth },
+      { id: uid(), name: "Electric", amount: 110, day: Math.max(1, today.getDate() - 2), paidMonth: "", cur: { month: curMonth, amount: 138.4 } },
+      { id: uid(), name: "Phone", amount: 65, day: Math.min(28, today.getDate() + 3), paidMonth: "" },
+      { id: uid(), name: "Internet", amount: 70, day: Math.min(28, today.getDate() + 6), paidMonth: "" },
+      { id: uid(), name: "Water", amount: 45, day: 26, paidMonth: "", cur: { month: curMonth, amount: 39.1 } },
+      { id: uid(), name: "Car insurance", amount: 138, day: 28, paidMonth: "" },
+      { id: uid(), name: "Klarna - headphones", amount: 37.5, day: Math.min(28, today.getDate() + 5), paidMonth: "", repeat: "count", count: 4, start: monthKey(new Date(today.getFullYear(), today.getMonth() - 1, 1)) }
+    ],
+    groceries: [ { id: uid(), amount: 86.2, month: curMonth, date: iso(today) }, { id: uid(), amount: 54.75, month: curMonth, date: iso(today) } ],
+    plans: [
+      { id: uid(), name: "New tires", amount: 600, added: iso(addDays(today, -20)), due: iso(addDays(today, 90)), mode: "save" },
+      { id: uid(), name: "Projector mount parts", amount: 45, added: iso(today), due: "", mode: "now" }
+    ]
+  };
+}
+let S, freshMonth = false;
+try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!S) {
+  let old = null;
+  try { old = JSON.parse(localStorage.getItem("billtrack.v1")); } catch (e) {}
+  if (old && !old.sample) {
+    S = { sample: false, balance: old.balance || 0, payFreq: "biweekly", payAnchor: old.payday || "", groceryBudget: old.groceryBudget || 0, month: curMonth,
+          bills: old.bills || [], groceries: old.groceries || [],
+          plans: (old.plans || []).map(p => ({ ...p, added: iso(today), due: "", mode: "now" })) };
+  } else S = sampleState();
+}
+if (!S.remindTime) S.remindTime = "09:00";
+var syncT;
+// Android app only: hand upcoming reminders to the phone's alarm scheduler
+function syncReminders() {
+  if (!window.Android) return;
+  clearTimeout(syncT);
+  syncT = setTimeout(() => { try { window.Android.sync(JSON.stringify(buildReminders())); } catch (e) {} }, 800);
+}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} syncReminders(); };
+
+/* Auto clear on the 1st: paid checks, this month's bill amounts, grocery trips, and "count now" purchases */
+function monthRollover() {
+  if (S.month === curMonth) return false;
+  S.bills.forEach(b => { b.prevUnpaid = isActive(b, S.month) && b.paidMonth !== S.month ? S.month : ""; b.paidMonth = ""; delete b.cur; });
+  // drop finished payment plans (kept one extra month if the last payment was left unpaid, for the late reminder)
+  S.bills = S.bills.filter(b => { const e = endKey(b); return !e || mIdx(e) >= mIdx(curMonth) || b.prevUnpaid; });
+  S.groceries = [];
+  S.plans = S.plans.filter(p => p.mode !== "now");
+  S.month = curMonth;
+  save();
+  return true;
+}
+freshMonth = monthRollover();
+
+/* ---------- repeating bills: every month, N months (Klarna etc.), or one time ---------- */
+function mIdx(key) { const [y, m] = key.split("-").map(Number); return y * 12 + m - 1; }
+function idxKey(i) { return Math.floor(i / 12) + "-" + String(i % 12 + 1).padStart(2, "0"); }
+function mName(key) { return new Date(Math.floor(mIdx(key) / 12), mIdx(key) % 12, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" }); }
+function isActive(b, key) {
+  const k = mIdx(key), s = b.start ? mIdx(b.start) : -Infinity;
+  if (b.repeat === "once") return k === s;
+  if (b.repeat === "count") return k >= s && k < s + b.count;
+  return k >= s;
+}
+function endKey(b) {
+  if (b.repeat === "once") return b.start;
+  if (b.repeat === "count") return idxKey(mIdx(b.start) + b.count - 1);
+  return null;
+}
+
+/* ---------- money math ---------- */
+function dueDate(b) {
+  const last = new Date(today.getFullYear(), today.getMonth()+1, 0).getDate();
+  return new Date(today.getFullYear(), today.getMonth(), Math.min(b.day, last));
+}
+const isPaid = b => b.paidMonth === curMonth;
+const curAmt = b => (b.cur && b.cur.month === curMonth) ? b.cur.amount : null;
+const billCost = b => curAmt(b) ?? b.amount;
+function counted(b) {
+  if (!isActive(b, curMonth) || isPaid(b)) return false;
+  const pd = nextPayday();
+  return !pd || dueDate(b) < pd;
+}
+const groceriesSpent = () => S.groceries.filter(g => g.month === curMonth).reduce((a,g)=>a+g.amount,0);
+
+function planInfo(p) {
+  if (p.mode === "now" || !p.due) return { reserved: p.amount, chunks: 1, chunk: p.amount, done: 1 };
+  const added = parse(p.added), due = parse(p.due);
+  const chunks = 1 + countPaydays(added, due);         // this pay period + each payday until it's due
+  const chunk = p.amount / chunks;
+  const done = today >= due ? chunks : Math.min(chunks, 1 + countPaydays(added, today));
+  return { reserved: Math.min(p.amount, chunk * done), chunks, chunk, done };
+}
+
+/* ---------- reminders: 7 days, 3 days, day-of for unpaid bills, plus paydays (next ~3 months) ---------- */
+function buildReminders() {
+  const [hh, mm] = (S.remindTime || "09:00").split(":").map(Number);
+  const now = Date.now(), out = [];
+  const at = d => { const x = new Date(d); x.setHours(hh, mm, 0, 0); return x.getTime(); };
+  const prevKey = monthKey(new Date(today.getFullYear(), today.getMonth() - 1, 1));
+  for (let m = -1; m < 4; m++) {
+    const y = today.getFullYear(), mo = today.getMonth() + m;
+    const last = new Date(y, mo + 1, 0).getDate();
+    S.bills.forEach(b => {
+      if (!isActive(b, monthKey(new Date(y, mo, 1)))) return;
+      // last month's bills only matter for the late reminder, and only if they were left unpaid
+      if (m === -1 && (b.prevUnpaid !== prevKey || isPaid(b))) return;
+      if (m === 0 && isPaid(b)) return;
+      const due = new Date(y, mo, Math.min(b.day, last));
+      const amt = m === 0 ? billCost(b) : b.amount;
+      const list = [[7, `${b.name} due in 7 days`, "due"], [3, `${b.name} due in 3 days`, "due"], [0, `${b.name} is due today`, "due"], [-7, `${b.name}: You're 7 days late!`, "was due"]];
+      list.forEach(([off, title, verb]) => {
+        if (m === -1 && off !== -7) return;
+        const t = at(addDays(due, -off));
+        if (t > now) out.push({ at: t, title, text: `${fmt(amt)} ${verb} ${short(due)}` });
+      });
+    });
+  }
+  for (let i = 0; i < 100; i++) {
+    const d = addDays(today, i);
+    if (isPayday(d)) { const t = at(d); if (t > now) out.push({ at: t, title: "Payday", text: "Update your balance in BillTrack and check what's due before next payday." }); }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/* ---------- render ---------- */
+const $ = id => document.getElementById(id);
+const check = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function billRow(b, editable) {
+  const d = dueDate(b), days = Math.round((d - today)/DAY);
+  let cls = "", chip = "";
+  if (isPaid(b)) { cls = "paid"; chip = '<span class="chip ok">Paid</span>'; }
+  else if (days < 0) { cls = "overdue"; chip = `<span class="chip bad">${-days}d late</span>`; }
+  else if (days <= 3) { cls = "soon"; chip = `<span class="chip warn">${days === 0 ? "Today" : "in " + days + "d"}</span>`; }
+  const c = curAmt(b);
+  let usual = c != null && c !== b.amount ? ` · usual ${fmt(b.amount)}` : "";
+  if (b.repeat === "count") usual += ` · payment ${mIdx(curMonth) - mIdx(b.start) + 1} of ${b.count}`;
+  if (b.repeat === "once") usual += " · one time";
+  let extra = "";
+  if (editable) {
+    const diff = c == null ? 0 : c - b.amount;
+    const dtxt = c == null ? '<span class="diff">Using usual</span>'
+      : Math.abs(diff) < 0.005 ? '<span class="diff">Same as usual</span>'
+      : `<span class="diff ${diff > 0 ? "up" : "down"}">${diff > 0 ? "+" : "−"}${fmt(Math.abs(diff))} ${diff > 0 ? "extra" : "less"}</span>`;
+    extra = `<div class="extra">
+      <input id="cur-${b.id}" data-cur="${b.id}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="This month's amount" value="${c ?? ""}" aria-label="${esc(b.name)} amount this month">
+      ${dtxt}</div>`;
+  }
+  return `<div class="item ${cls}">
+    <button class="check" aria-pressed="${isPaid(b)}" aria-label="Mark ${esc(b.name)} paid" data-pay="${b.id}">${check}</button>
+    <div><div class="name">${esc(b.name)}${chip}</div><div class="meta">Due ${short(d)}${usual}</div></div>
+    <div class="amt-col"><span class="amt">${fmt(billCost(b))}</span>${editable ? `<button class="del" aria-label="Delete ${esc(b.name)}" data-delbill="${b.id}">×</button>` : ""}</div>
+    ${extra}
+  </div>`;
+}
+
+function renderSummary() {
+  $("sampleTag").hidden = !S.sample;
+  $("clearAll").hidden = !S.sample;
+  const np = nextPayday();
+  $("nextPay").textContent = np ? `${short(np)} · ${Math.round((np - today)/DAY)}d` : "Set a payday";
+  $("anchorField").style.visibility = S.payFreq === "semimonthly" ? "hidden" : "visible";
+  $("heroLbl").textContent = np ? `Left over until ${short(np)} payday` : "Left over";
+
+  const due = S.bills.filter(counted);
+  const billsDue = due.reduce((a,b)=>a+billCost(b),0);
+  const extraUsed = due.reduce((a,b)=>{ const c = curAmt(b); return a + (c == null ? 0 : c - b.amount); }, 0);
+  const gLeft = Math.max(0, S.groceryBudget - groceriesSpent());
+  let saveAmt = 0, nowAmt = 0;
+  S.plans.forEach(p => { const r = planInfo(p).reserved; if (p.mode === "now" || !p.due) nowAmt += r; else saveAmt += r; });
+  const left = S.balance - billsDue - gLeft - saveAmt - nowAmt;
+
+  $("leftover").textContent = fmt(left);
+  $("leftover").className = "big " + (left >= 0 ? "pos" : "neg");
+  $("math").innerHTML = `
+    <div><span>Balance</span><span class="num">${fmt(S.balance)}</span></div>
+    <div><span>Unpaid bills before payday</span><span class="num">−${fmt(billsDue)}</span></div>
+    ${Math.abs(extraUsed) >= 0.005 ? `<div class="sub"><span>${extraUsed > 0 ? "includes extra over usual" : "includes savings vs usual"}</span><span class="num">${extraUsed > 0 ? "+" : "−"}${fmt(Math.abs(extraUsed))}</span></div>` : ""}
+    <div><span>Grocery budget left</span><span class="num">−${fmt(gLeft)}</span></div>
+    ${saveAmt ? `<div><span>Set aside for planned buys</span><span class="num">−${fmt(saveAmt)}</span></div>` : ""}
+    ${nowAmt ? `<div><span>Buying now</span><span class="num">−${fmt(nowAmt)}</span></div>` : ""}`;
+
+  // bills tab summary
+  const act = S.bills.filter(b => isActive(b, curMonth));
+  const total = act.reduce((a,b)=>a+billCost(b),0), usual = act.reduce((a,b)=>a+b.amount,0);
+  const d = total - usual;
+  $("billSummary").innerHTML = `<span>This month <span class="num">${fmt(total)}</span></span>` +
+    (Math.abs(d) >= 0.005 ? `<span class="diff ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${fmt(Math.abs(d))} vs usual</span>` : `<span>Matches usual</span>`);
+
+  // grocery meters
+  const spent = groceriesSpent();
+  const pct = S.groceryBudget ? Math.min(100, spent / S.groceryBudget * 100) : 0;
+  const over = spent > S.groceryBudget;
+  const meter = `<div class="meter"><i class="${over ? "over" : ""}" style="width:${pct}%"></i></div>
+    <div class="split"><span class="num">${fmt(spent)} spent</span><span class="num">${over ? fmt(spent - S.groceryBudget) + " over" : fmt(S.groceryBudget - spent) + " left"}</span></div>`;
+  $("groceryMini").innerHTML = meter;
+  $("groceryFull").innerHTML = meter;
+
+  const first = new Date(today.getFullYear(), today.getMonth()+1, 1);
+  $("resetNote").textContent = `Bills, this month's amounts, grocery trips and "count now" buys reset automatically on ${first.toLocaleDateString("en-US",{month:"long",day:"numeric"})}.`;
+  planPreview();
+}
+
+function renderLists() {
+  const sorted = S.bills.filter(b => isActive(b, curMonth)).sort((a,b)=> (isPaid(a)-isPaid(b)) || (dueDate(a)-dueDate(b)));
+  const later = S.bills.filter(b => !isActive(b, curMonth));
+  const up = sorted.filter(counted);
+  $("upcoming").innerHTML = up.length ? up.map(b => billRow(b, false)).join("") : '<div class="empty">Nothing due before payday.</div>';
+  const laterRows = later.map(b => {
+    const e = endKey(b), future = b.start && mIdx(b.start) > mIdx(curMonth);
+    const what = future ? `Starts ${mName(b.start)}` : `Finished ${mName(e)}`;
+    const plan = b.repeat === "count" ? ` · ${b.count} payments` : b.repeat === "once" ? " · one time" : "";
+    return `<div class="item"><span></span>
+      <div><div class="name">${esc(b.name)}<span class="chip ok">${what}</span></div><div class="meta">Due day ${b.day}${plan}</div></div>
+      <div class="amt-col"><span class="amt">${fmt(b.amount)}</span><button class="del" aria-label="Delete ${esc(b.name)}" data-delbill="${b.id}">×</button></div></div>`;
+  }).join("");
+  $("billList").innerHTML = (sorted.length || later.length) ? sorted.map(b => billRow(b, true)).join("") + laterRows : '<div class="empty">No bills yet. Add your first one below.</div>';
+
+  const gs = S.groceries.filter(g => g.month === curMonth).slice().reverse();
+  $("gList").innerHTML = gs.map(g => `<div class="item"><span></span><div class="meta">${short(parse(g.date))}</div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete trip" data-delg="${g.id}">×</button></div></div>`).join("");
+
+  $("planList").innerHTML = S.plans.length ? S.plans.map(p => {
+    const info = planInfo(p);
+    const now = p.mode === "now" || !p.due;
+    if (now) return `<div class="item"><span></span>
+      <div><div class="name">${esc(p.name)}<span class="chip warn">Counted now</span></div><div class="meta">Full amount comes out of this pay period</div></div>
+      <div class="amt-col"><span class="amt">${fmt(p.amount)}</span><button class="del" aria-label="Remove ${esc(p.name)}" data-delp="${p.id}">×</button></div></div>`;
+    const due = parse(p.due), pct = Math.min(100, info.reserved / p.amount * 100);
+    const ready = info.reserved >= p.amount - 0.005;
+    return `<div class="item"><span></span>
+      <div><div class="name">${esc(p.name)}${ready ? '<span class="chip ok">Ready</span>' : ""}</div>
+        <div class="meta">Due ${short(due)} · ${fmt(info.chunk)} × ${info.chunks} paydays</div></div>
+      <div class="amt-col"><span class="amt">${fmt(p.amount)}</span><button class="del" aria-label="Remove ${esc(p.name)}" data-delp="${p.id}">×</button></div>
+      <div class="extra" style="grid-template-columns:1fr auto">
+        <div><div class="meter"><i style="width:${pct}%"></i></div><div class="split"><span class="num">${fmt(info.reserved)} set aside</span><span>${info.done}/${info.chunks}</span></div></div>
+        <button class="btn ghost sm" data-nowp="${p.id}">Count now</button>
+      </div></div>`;
+  }).join("") : '<div class="empty">Nothing planned.</div>';
+}
+
+function render() {
+  if (document.activeElement !== $("balance")) $("balance").value = S.balance;
+  $("payFreq").value = S.payFreq;
+  if (document.activeElement !== $("payAnchor")) $("payAnchor").value = S.payAnchor || "";
+  if (document.activeElement !== $("gBudget")) $("gBudget").value = S.groceryBudget;
+  $("remindTime").value = S.remindTime;
+  $("remindWrap").hidden = !window.Android;
+  renderSummary(); renderLists();
+}
+
+let tt;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(tt); tt = setTimeout(()=> t.hidden = true, 1800); }
+function commit(msg) { save(); render(); if (msg) toast(msg); }
+
+/* ---------- events ---------- */
+$("balance").addEventListener("input", e => { S.balance = num(e.target.value); save(); renderSummary(); });
+$("payFreq").addEventListener("change", e => { S.payFreq = e.target.value; commit("Pay schedule updated"); });
+$("payAnchor").addEventListener("change", e => { S.payAnchor = e.target.value; commit(); });
+$("gBudget").addEventListener("input", e => { S.groceryBudget = num(e.target.value); save(); renderSummary(); });
+$("remindTime").addEventListener("change", e => { S.remindTime = e.target.value || "09:00"; commit("Reminders updated"); });
+$("testNotif").addEventListener("click", () => {
+  try { window.Android.test(); toast("Test sent"); } catch (e) { toast("Reminders work in the Android app"); }
+});
+
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
+  ["overview","bills","spend"].forEach(id => $(id).hidden = id !== b.dataset.tab);
+}));
+
+// this month's bill amount: live summary while typing, full redraw when done
+document.addEventListener("input", e => {
+  const id = e.target.dataset && e.target.dataset.cur; if (!id) return;
+  const b = S.bills.find(x => x.id === id);
+  if (e.target.value === "") delete b.cur; else b.cur = { month: curMonth, amount: num(e.target.value) };
+  save(); renderSummary();
+});
+document.addEventListener("change", e => { if (e.target.dataset && e.target.dataset.cur) renderLists(); });
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-pay],[data-delbill],[data-delg],[data-delp],[data-nowp]");
+  if (!t) return;
+  if (t.dataset.pay) { const b = S.bills.find(x => x.id === t.dataset.pay); b.paidMonth = isPaid(b) ? "" : curMonth; commit(isPaid(b) ? b.name + " paid" : b.name + " unpaid"); }
+  if (t.dataset.delbill) { S.bills = S.bills.filter(x => x.id !== t.dataset.delbill); commit("Bill deleted"); }
+  if (t.dataset.delg) { S.groceries = S.groceries.filter(x => x.id !== t.dataset.delg); commit("Trip removed"); }
+  if (t.dataset.delp) { S.plans = S.plans.filter(x => x.id !== t.dataset.delp); commit("Removed from plan"); }
+  if (t.dataset.nowp) { const p = S.plans.find(x => x.id === t.dataset.nowp); p.mode = "now"; commit(p.name + " counted now"); }
+});
+
+function billFormUpdate() {
+  const r = $("bRepeat").value;
+  $("bCountField").hidden = r !== "count";
+  $("bStartField").hidden = r === "monthly";
+  $("bStartLbl").textContent = r === "once" ? "Month due" : "First payment";
+  if (!$("bStart").value) $("bStart").value = curMonth;
+  const amt = num($("bAmt").value), n = parseInt($("bCount").value) || 0, start = $("bStart").value;
+  let txt = "";
+  if (r === "count" && amt && n && start) txt = `${n} payments of ${fmt(amt)} (${fmt(amt * n)} total), ${mName(start)} to ${mName(idxKey(mIdx(start) + n - 1))}.`;
+  if (r === "once" && amt && start) txt = `One payment of ${fmt(amt)} in ${mName(start)}.`;
+  $("bPreview").textContent = txt;
+  $("bPreview").hidden = !txt;
+}
+["bRepeat", "bAmt", "bCount", "bStart"].forEach(id => $(id).addEventListener("input", billFormUpdate));
+$("bRepeat").addEventListener("change", billFormUpdate);
+
+$("billForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const r = $("bRepeat").value;
+  const bill = { id: uid(), name: $("bName").value.trim(), amount: num($("bAmt").value), day: Math.min(31, Math.max(1, parseInt($("bDay").value))), paidMonth: "", repeat: r };
+  if (r !== "monthly") bill.start = $("bStart").value || curMonth;
+  if (r === "count") bill.count = Math.max(1, parseInt($("bCount").value) || 1);
+  S.bills.push(bill);
+  e.target.reset(); $("bCount").value = 4; $("bStart").value = curMonth; billFormUpdate();
+  commit("Bill added");
+});
+billFormUpdate();
+$("gForm").addEventListener("submit", e => {
+  e.preventDefault();
+  S.groceries.push({ id: uid(), amount: num($("gAmt").value), month: curMonth, date: iso(today) });
+  e.target.reset(); commit("Trip logged");
+});
+
+let planMode = "save";
+function setPlanMode(m) {
+  planMode = m;
+  $("pModeSave").setAttribute("aria-pressed", m === "save");
+  $("pModeNow").setAttribute("aria-pressed", m === "now");
+  $("pDueField").style.visibility = m === "save" ? "visible" : "hidden";
+  $("pDue").required = m === "save";
+  planPreview();
+}
+function planPreview() {
+  const amt = num($("pAmt").value), due = parse($("pDue").value);
+  let txt = "";
+  if (planMode === "now") txt = amt ? `${fmt(amt)} comes off your leftover right away.` : "The full cost comes off your leftover right away.";
+  else if (amt && due && due > today) {
+    const chunks = 1 + countPaydays(today, due);
+    txt = `${fmt(amt / chunks)} now, then each payday until ${short(due)} (${chunks} chunk${chunks > 1 ? "s" : ""}).`;
+  } else txt = "Pick a cost and date to see the per-payday amount.";
+  $("pPreview").textContent = txt;
+}
+$("pModeSave").addEventListener("click", () => setPlanMode("save"));
+$("pModeNow").addEventListener("click", () => setPlanMode("now"));
+$("pAmt").addEventListener("input", planPreview);
+$("pDue").addEventListener("input", planPreview);
+$("planForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const due = $("pDue").value;
+  const mode = planMode === "now" || !due || parse(due) <= today ? "now" : "save";
+  S.plans.push({ id: uid(), name: $("pName").value.trim(), amount: num($("pAmt").value), added: iso(today), due: mode === "save" ? due : "", mode });
+  e.target.reset(); setPlanMode("save"); commit("Added to plan");
+});
+
+let clearArmed = false;
+$("clearAll").addEventListener("click", e => {
+  if (!clearArmed) { clearArmed = true; e.target.textContent = "Tap again to clear"; setTimeout(()=>{ clearArmed = false; e.target.textContent = "Clear sample data"; }, 3000); return; }
+  S = { sample: false, balance: 0, payFreq: S.payFreq, payAnchor: S.payAnchor, groceryBudget: 0, month: curMonth, bills: [], groceries: [], plans: [] };
+  clearArmed = false; commit("Cleared. Add your own bills.");
+});
+
+// catch a new day / new month if the app stays open
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  const was = curMonth, wasDay = today.getTime();
+  setToday();
+  if (today.getTime() !== wasDay) { const rolled = monthRollover(); render(); syncReminders(); if (rolled || was !== curMonth) toast("New month: bills reset"); }
+});
+
+setPlanMode("save");
+render();
+syncReminders();
+if (freshMonth) toast("New month: bills reset");
+</script>
+
+</body>
+</html>
