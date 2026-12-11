@@ -3,6 +3,8 @@ package com.shadow.billtrack;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.provider.Settings;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -46,6 +48,23 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        ChimeListener.onNew = () -> runOnUiThread(this::pushNotifs);
+        pushNotifs();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        ChimeListener.onNew = null;
+    }
+
+    private void pushNotifs() {
+        if (web != null) web.evaluateJavascript("window.__notifs && window.__notifs()", null);
+    }
+
+    @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         web.saveState(out);
@@ -61,6 +80,23 @@ public class MainActivity extends Activity {
             Reminders.save(ctx, json);
             Reminders.scheduleAll(ctx);
         }
+
+        /** Chime notification reading */
+        @JavascriptInterface
+        public boolean notifAccess() {
+            String flat = Settings.Secure.getString(ctx.getContentResolver(), "enabled_notification_listeners");
+            return flat != null && flat.contains(ctx.getPackageName());
+        }
+
+        @JavascriptInterface
+        public void openNotifAccess() {
+            Intent i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        }
+
+        @JavascriptInterface
+        public String takeNotifs() { return ChimeListener.take(ctx); }
 
         @JavascriptInterface
         public void test() {

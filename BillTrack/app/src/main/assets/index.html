@@ -343,6 +343,10 @@ form.add > * { min-width: 0; }
       <p class="note">Unpaid bills remind you 7 days before, 3 days before, the morning they're due, and again if they're 7 days late. Paydays get a heads-up too.</p>
       <button class="btn ghost" id="testNotif" type="button">Send a test notification</button>
     </div>
+    <div class="group" id="notifWrap">
+      <h2>Chime notifications</h2>
+      <div id="notifBox" style="display:grid;gap:10px"></div>
+    </div>
     <div class="group">
       <h2>Bank link (SimpleFIN)</h2>
       <div id="bankBox" style="display:grid;gap:10px"></div>
@@ -456,7 +460,7 @@ setToday();
 const STATES = {AL:["Alabama",3,4],AK:["Alaska",0,0],AZ:["Arizona",0,5.6],AR:["Arkansas",0,6.5],CA:["California",0,7.25],CO:["Colorado",0,2.9],CT:["Connecticut",0,6.35],DE:["Delaware",0,0],DC:["Washington DC",0,6],FL:["Florida",0,6],GA:["Georgia",0,4],HI:["Hawaii",4,4],ID:["Idaho",6,6],IL:["Illinois",0,6.25],IN:["Indiana",0,7],IA:["Iowa",0,6],KS:["Kansas",0,6.5],KY:["Kentucky",0,6],LA:["Louisiana",0,5],ME:["Maine",0,5.5],MD:["Maryland",0,6],MA:["Massachusetts",0,6.25],MI:["Michigan",0,6],MN:["Minnesota",0,6.875],MS:["Mississippi",5,7],MO:["Missouri",1.225,4.225],MT:["Montana",0,0],NE:["Nebraska",0,5.5],NV:["Nevada",0,6.85],NH:["New Hampshire",0,0],NJ:["New Jersey",0,6.625],NM:["New Mexico",0,4.875],NY:["New York",0,4],NC:["North Carolina",0,4.75],ND:["North Dakota",0,5],OH:["Ohio",0,5.75],OK:["Oklahoma",0,4.5],OR:["Oregon",0,0],PA:["Pennsylvania",0,6],RI:["Rhode Island",0,7],SC:["South Carolina",0,6],SD:["South Dakota",4.2,4.2],TN:["Tennessee",4,7],TX:["Texas",0,6.25],UT:["Utah",1.75,4.85],VT:["Vermont",0,6],VA:["Virginia",1,5.3],WA:["Washington",0,6.5],WV:["West Virginia",0,6],WI:["Wisconsin",0,5],WY:["Wyoming",0,4]};
 
 /* ---------- merchant words for bank auto-sorting ---------- */
-const GAS_WORDS = ["shell","exxon","mobil","chevron","bp#","bp ","valero","marathon","speedway","circle k","7-eleven","7 eleven","quiktrip","qt #","racetrac","raceway","wawa","sheetz","casey","murphy usa","murphy oil","sunoco","phillips 66","conoco","citgo","love's","loves travel","pilot","flying j","buc-ee","kum & go","kum&go","maverik","holiday station","texaco","arco","sinclair","fuel"," gas "];
+const GAS_WORDS = ["shell","exxon"," mobil ","chevron","bp#"," bp ","valero","marathon","speedway","circle k","7-eleven","7 eleven","quiktrip","qt #"," qt ","racetrac","raceway","wawa","sheetz","casey","murphy usa","murphy oil","sunoco","phillips 66","conoco","citgo","love's","loves travel","pilot","flying j","buc-ee","kum & go","kum&go","maverik","holiday station","texaco","arco","sinclair","fuel"," gas "];
 const GROC_WORDS = ["walmart","wal-mart","wm supercenter","kroger","aldi","h-e-b","heb ","costco","sam's club","sams club","target","publix","safeway","albertsons","whole foods","trader joe","food lion","meijer","hy-vee","hyvee","winco","sprouts","wegmans","shoprite","harris teeter","piggly","save a lot","save-a-lot","food 4 less","ralphs","vons","jewel","fred meyer","king soopers","dillons","fry's food","grocery","supermarket","market basket","brookshire","fiesta mart","el super","cub foods","schnucks","dierbergs","food city","ingles","giant eagle","lidl"];
 
 /* ---------- pay schedule ---------- */
@@ -586,7 +590,7 @@ if (!S) {
 }
 S.gas ||= []; S.inbox ||= []; S.gasBudget ??= 0; S.remindTime ||= "09:00";
 S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= [];
-S.stations ||= []; S.income ||= []; S.hist ||= {}; S.payAmt ??= 0; S.gasStation ??= "";
+S.notif ||= { recent: [] }; S.stations ||= []; S.income ||= []; S.hist ||= {}; S.payAmt ??= 0; S.gasStation ??= "";
 
 var syncT;
 function syncReminders() {
@@ -1064,6 +1068,66 @@ async function pullStation(id, quiet) {
   s.loading = false; save(); renderGasStations();
 }
 
+/* ---------- Chime notifications: log purchases and deposits from Chime's alerts ---------- */
+const canNotif = () => !!(window.Android && window.Android.notifAccess);
+const notifOn = () => { try { return canNotif() && window.Android.notifAccess(); } catch (e) { return false; } };
+function parseAlert(title, text) {
+  const all = (title + " " + text).replace(/\s+/g, " ").trim(), low = all.toLowerCase();
+  const out = { all };
+  const bal = all.match(/balance[^$]{0,30}\$\s?([\d,]+\.\d{2})/i);
+  if (bal) out.balance = parseFloat(bal[1].replace(/,/g, ""));
+  if (/declin|fail|reverse|pending refund|security|verify|code is|log ?in/i.test(low)) { out.skip = "not a purchase"; return out; }
+  const m = all.replace(bal ? bal[0] : "\u0000", " ").match(/\$\s?([\d,]+\.\d{2})/);
+  if (!m) { out.skip = bal ? "balance only" : "no amount"; return out; }
+  out.amount = parseFloat(m[1].replace(/,/g, ""));
+  const inc = /(deposit|received|sent you|paid you|refund|credited|cash ?back|added to your|arrived|transfer from)/i.test(low);
+  const spend = /(spent|purchase|charged|withdr|debit|you sent|you paid|payment (of|to)|transaction|card was used|at an? atm)/i.test(low);
+  out.kind = inc && !spend ? "in" : "out";
+  const who = all.match(/\b(?:at|to|from)\s+([A-Za-z0-9*'&][^.!,]{1,40}?)(?=\s+(?:on|with|using|for|was|has|is)\b|[.!,]|$)/i);
+  out.name = who ? who[1].trim() : (out.kind === "in" ? "Chime deposit" : "Chime purchase");
+  return out;
+}
+function processNotifs() {
+  if (!canNotif()) return;
+  let list = [];
+  try { list = JSON.parse(window.Android.takeNotifs() || "[]"); } catch (e) {}
+  if (!list.length) return;
+  const res = { paid: 0, groc: 0, gas: 0, inc: 0, inbox: 0 };
+  list.forEach(n => {
+    const p = parseAlert(n.title || "", n.text || "");
+    const date = new Date(n.at || Date.now()); date.setHours(0, 0, 0, 0);
+    let result = p.skip || "";
+    if (p.balance != null && !bankLinked()) { S.balance = p.balance; result = result || "balance"; }
+    if (!p.skip && !bankLinked()) {
+      const a = Math.round(p.amount * 100) / 100, low = " " + p.all.toLowerCase() + " ", name = p.name.slice(0, 40);
+      if (p.kind === "in") { S.income.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), src: name, notif: 1 }); res.inc++; result = "income " + fmt(a); }
+      else {
+        const hit = matchBill(low, a, date);
+        if (hit) { hit.b.paid.push(hit.k); if (Math.abs(hit.exp - a) >= 0.01 && hit.b.unit === "month") hit.b.cur = { k: hit.k, amount: a }; res.paid++; result = hit.b.name + " paid"; }
+        else if (GAS_WORDS.some(w => low.includes(w))) { S.gas.push({ id: uid(), amount: a, gallons: 0, month: monthKey(date), date: iso(date), station: name }); res.gas++; result = "gas " + fmt(a); }
+        else if (GROC_WORDS.some(w => low.includes(w))) { S.groceries.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), store: name }); res.groc++; result = "grocery " + fmt(a); }
+        else { S.inbox.push({ id: "n" + uid(), date: iso(date), amount: a, desc: name }); res.inbox++; result = "to sort " + fmt(a); }
+      }
+    } else if (!p.skip && bankLinked()) result = "skipped (bank link handles it)";
+    S.notif.recent.unshift({ at: n.at, text: p.all.slice(0, 140), result: result || "ignored" });
+  });
+  S.notif.recent = S.notif.recent.slice(0, 10);
+  const parts = [res.paid && `${res.paid} bill${res.paid > 1 ? "s" : ""} paid`, res.groc && `${res.groc} grocery`, res.gas && `${res.gas} gas`, res.inc && `${res.inc} deposit${res.inc > 1 ? "s" : ""}`, res.inbox && `${res.inbox} to sort`].filter(Boolean);
+  commit(parts.length ? "From Chime: " + parts.join(", ") : "");
+}
+window.__notifs = () => { processNotifs(); renderNotif(); };
+function renderNotif() {
+  $("notifWrap").hidden = !canNotif();
+  if (!canNotif()) return;
+  const on = notifOn();
+  $("notifBox").innerHTML = `
+    <div class="split"><span>Status</span><span class="num ${on ? "pos" : ""}">${on ? "On" : "Off"}</span></div>
+    <button class="btn ${on ? "ghost" : ""}" type="button" id="notifBtn">${on ? "Notification access settings" : "Turn on"}</button>
+    <p class="note">Reads Chime's alerts on this phone (nothing is sent anywhere) and logs purchases, bill payments and deposits. In the Chime app, turn on alerts for every transaction. ${bankLinked() ? "Your bank link is on, so alerts only update the log of what was read below." : ""}</p>
+    ${S.notif.recent.length ? `<div class="list">${S.notif.recent.map(r => `<div class="item"><span></span><div><div class="meta">${esc(r.text)}</div><div class="name" style="font-weight:500;font-size:13px">${esc(r.result)}</div></div></div>`).join("")}</div>` : `<p class="note">No Chime alerts read yet.</p>`}`;
+}
+document.addEventListener("click", e => { if (e.target.id === "notifBtn") window.Android.openNotifAccess(); });
+
 function render() {
   const a = document.activeElement;
   if (a !== $("balance")) $("balance").value = S.balance;
@@ -1075,7 +1139,7 @@ function render() {
   $("remindTime").value = S.remindTime;
   if (a !== $("payAmt")) $("payAmt").value = S.payAmt || "";
   $("remindWrap").hidden = !window.Android;
-  renderSummary(); renderLists(); renderBank(); renderIncome(); renderCompare();
+  renderSummary(); renderLists(); renderBank(); renderNotif(); renderIncome(); renderCompare();
   if (!a || !a.dataset || !a.dataset.stp) renderGasStations();
 }
 
@@ -1425,6 +1489,7 @@ setPlanMode("save");
 render();
 syncReminders();
 if (freshMonth) toast("New month started");
+processNotifs();
 if (bankLinked() && Date.now() - (S.bank.lastSync || 0) > SYNC_EVERY) bankSync(false);
 </script>
 
