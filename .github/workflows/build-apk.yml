@@ -24,6 +24,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "The KEYSTORE_B64 secret is missing. Add it in Settings > Secrets and variables > Actions."; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > app/billtrack.keystore
       - name: Build
         run: gradle assembleDebug
       - name: Rename

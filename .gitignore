@@ -3,3 +3,6 @@ build/
 local.properties
 .idea/
 *.iml
+
+# signing key comes from the KEYSTORE_B64 secret
+*.keystore
