@@ -11,6 +11,16 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+
 public class MainActivity extends Activity {
     private WebView web;
 
@@ -21,7 +31,7 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(0xFF040807);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true); // keeps your bills saved on the phone
+        s.setDomStorageEnabled(true); // keeps your data saved on the phone
         web.setWebViewClient(new WebViewClient());
         web.addJavascriptInterface(new Bridge(getApplicationContext()), "Android");
         setContentView(web);
@@ -42,7 +52,7 @@ public class MainActivity extends Activity {
     }
 
     /** Called from the page's JavaScript as window.Android */
-    static class Bridge {
+    class Bridge {
         private final Context ctx;
         Bridge(Context ctx) { this.ctx = ctx; }
 
@@ -54,7 +64,50 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void test() {
-            Reminders.show(ctx, 1, "BillTrack reminders are on", "You'll get bill and payday reminders at the time you picked.");
+            Reminders.show(ctx, 1, "Shadow Coin reminders are on", "You'll get bill and payday reminders at the time you picked.");
         }
+
+        /** Network calls for the bank link (SimpleFIN). Answers via window.__nativeHttp(id, status, body). */
+        @JavascriptInterface
+        public void http(final String id, final String method, final String url, final String headersJson, final String body) {
+            new Thread(() -> {
+                int status = 0;
+                String resp;
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setRequestMethod(method);
+                    c.setConnectTimeout(20000);
+                    c.setReadTimeout(45000);
+                    JSONObject h = new JSONObject(headersJson == null || headersJson.isEmpty() ? "{}" : headersJson);
+                    Iterator<String> keys = h.keys();
+                    while (keys.hasNext()) { String k = keys.next(); c.setRequestProperty(k, h.getString(k)); }
+                    byte[] payload = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
+                    if ("POST".equals(method) || payload.length > 0) {
+                        c.setDoOutput(true);
+                        c.setFixedLengthStreamingMode(payload.length);
+                        OutputStream o = c.getOutputStream();
+                        o.write(payload);
+                        o.close();
+                    }
+                    status = c.getResponseCode();
+                    InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+                    resp = in == null ? "" : readAll(in);
+                    c.disconnect();
+                } catch (Exception e) {
+                    resp = String.valueOf(e.getMessage());
+                }
+                final String js = "window.__nativeHttp(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(resp) + ")";
+                runOnUiThread(() -> web.evaluateJavascript(js, null));
+            }).start();
+        }
+    }
+
+    private static String readAll(InputStream in) throws java.io.IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close();
+        return out.toString("UTF-8");
     }
 }

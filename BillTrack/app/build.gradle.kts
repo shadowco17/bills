@@ -8,8 +8,8 @@ android {
         applicationId = "com.shadow.billtrack"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "1.0"
     }
 
     // Fixed key so new builds install over old ones without wiping your data
