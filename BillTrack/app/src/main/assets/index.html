@@ -351,6 +351,11 @@ form.add > * { min-width: 0; }
       <h2>Bank link (SimpleFIN)</h2>
       <div id="bankBox" style="display:grid;gap:10px"></div>
     </div>
+    <div class="group" id="supportGroup" hidden>
+      <h2>Support Shadow Coin</h2>
+      <p class="note">Shadow Coin is free. If it helps you, you can chip in to support development.</p>
+      <button class="btn ghost" id="supportBtn" type="button">Buy me a coffee</button>
+    </div>
     <div class="group" id="dataGroup">
       <h2>Data</h2>
       <button class="btn danger" id="clearAll" type="button">Clear sample data</button>
@@ -1449,6 +1454,14 @@ $("planForm").addEventListener("submit", e => {
   const mode = planMode === "now" || !due || parse(due) <= today ? "now" : "save";
   S.plans.push({ id: uid(), name: $("pName").value.trim(), amount: num($("pAmt").value), added: iso(today), due: mode === "save" ? due : "", mode });
   e.target.reset(); setPlanMode("save"); commit("Added to plan");
+});
+
+/* ---------- support / donations (hidden until SUPPORT_ON = true) ---------- */
+const SUPPORT_ON = false;
+const SUPPORT_URL = "https://ko-fi.com/YOUR_NAME"; // set to your Ko-fi / Buy Me a Coffee / GitHub Sponsors page
+if (SUPPORT_ON && SUPPORT_URL.indexOf("YOUR_NAME") < 0) $("supportGroup").hidden = false;
+$("supportBtn").addEventListener("click", () => {
+  try { window.Android.openUrl(SUPPORT_URL); } catch (e) { window.open(SUPPORT_URL, "_blank"); }
 });
 
 /* ---------- settings: bank + data ---------- */

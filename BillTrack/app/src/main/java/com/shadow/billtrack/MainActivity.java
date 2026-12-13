@@ -98,6 +98,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String takeNotifs() { return ChimeListener.take(ctx); }
 
+        /** Opens a web link (e.g. the donation page) in the phone's browser */
+        @JavascriptInterface
+        public void openUrl(String url) {
+            if (url == null || !url.startsWith("https://")) return;
+            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { ctx.startActivity(i); } catch (Exception ignored) {}
+        }
+
         @JavascriptInterface
         public void test() {
             Reminders.show(ctx, 1, "Shadow Coin reminders are on", "You'll get bill and payday reminders at the time you picked.");
