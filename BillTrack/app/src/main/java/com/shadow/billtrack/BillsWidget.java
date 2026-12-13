@@ -70,8 +70,11 @@ public class BillsWidget extends AppWidgetProvider {
                 long days = ChronoUnit.DAYS.between(today, due);
                 if (days > 7) continue;
                 String day = "Due " + ordinal(due.getDayOfMonth());
-                String when = days < 0 ? day + " · " + (-days) + "d late"
-                        : days == 0 ? "Due today" : day + " · " + days + "d";
+                String when = days == 0 ? "Due today"
+                        : days == 1 ? "Due tomorrow"
+                        : days == -1 ? "Due yesterday · late"
+                        : days < 0 ? day + " · " + (-days) + "d late"
+                        : day + " · " + days + "d";
                 int color = days < 0 ? 0xFFF87171 : days <= 2 ? 0xFFFBBF24 : 0xFF8FA5A1;
                 out.add(new Row(b.optString("name"), b.optString("amt"), when, color));
             } catch (Exception ignored) { }
