@@ -69,8 +69,8 @@ public class BillsWidget extends AppWidgetProvider {
                 LocalDate due = LocalDate.parse(b.getString("due"));
                 long days = ChronoUnit.DAYS.between(today, due);
                 if (days > 7) continue;
-                String when = days < 0 ? (-days) + (days == -1 ? " day late" : " days late")
-                        : days == 0 ? "Due today" : days == 1 ? "Due tomorrow" : "Due " + due.format(MD) + " · " + days + "d";
+                String when = days < 0 ? (-days) + "d late"
+                        : days == 0 ? "Today" : days == 1 ? "Tomorrow" : due.format(MD) + " · " + days + "d";
                 int color = days < 0 ? 0xFFF87171 : days <= 2 ? 0xFFFBBF24 : 0xFF8FA5A1;
                 out.add(new Row(b.optString("name"), b.optString("amt"), when, color));
             } catch (Exception ignored) { }
