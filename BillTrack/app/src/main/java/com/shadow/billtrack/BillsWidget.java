@@ -75,7 +75,12 @@ public class BillsWidget extends AppWidgetProvider {
                         : days == -1 ? "Due yesterday · late"
                         : days < 0 ? day + " · " + (-days) + "d late"
                         : day + " · " + days + "d";
-                int color = days < 0 ? 0xFFF87171 : days <= 2 ? 0xFFFBBF24 : 0xFF8FA5A1;
+                // late: 1-2d yellow, 3-6d deep amber, 7d+ red · due today/tomorrow: teal · later: grey
+                int color = days <= -7 ? 0xFFF87171
+                        : days <= -3 ? 0xFFF59E0B
+                        : days < 0 ? 0xFFFDE047
+                        : days <= 1 ? 0xFF2DD4BF
+                        : 0xFF8FA5A1;
                 out.add(new Row(b.optString("name"), b.optString("amt"), when, color));
             } catch (Exception ignored) { }
         }
