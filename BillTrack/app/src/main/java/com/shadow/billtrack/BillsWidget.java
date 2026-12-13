@@ -6,7 +6,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.view.View;
+import android.net.Uri;
 import android.widget.RemoteViews;
 
 import org.json.JSONArray;
@@ -15,17 +15,21 @@ import org.json.JSONObject;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
-/** Home-screen widget: leftover until payday + unpaid bills due in the next 7 days. */
+/** Home-screen widget: leftover until payday + a scrollable list of unpaid bills due in the next 7 days. */
 public class BillsWidget extends AppWidgetProvider {
     static final String PREFS = "billtrack";
     static final String KEY = "widget";
-    private static final int[] ROW = {R.id.row1, R.id.row2, R.id.row3, R.id.row4, R.id.row5};
-    private static final int[] NAME = {R.id.name1, R.id.name2, R.id.name3, R.id.name4, R.id.name5};
-    private static final int[] WHEN = {R.id.when1, R.id.when2, R.id.when3, R.id.when4, R.id.when5};
-    private static final int[] AMT = {R.id.amt1, R.id.amt2, R.id.amt3, R.id.amt4, R.id.amt5};
-    private static final DateTimeFormatter MD = DateTimeFormatter.ofPattern("MMM d", Locale.US);
+    static final DateTimeFormatter MD = DateTimeFormatter.ofPattern("MMM d", Locale.US);
+
+    /** One bill row as shown in the widget list. */
+    static final class Row {
+        final String name, amt, when; final int whenColor;
+        Row(String name, String amt, String when, int whenColor) { this.name = name; this.amt = amt; this.when = when; this.whenColor = whenColor; }
+    }
 
     /** Called from the page (via MainActivity bridge) whenever data changes. */
     static void save(Context c, String json) {
@@ -36,68 +40,79 @@ public class BillsWidget extends AppWidgetProvider {
     static void updateAll(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] ids = m.getAppWidgetIds(new ComponentName(c, BillsWidget.class));
-        for (int id : ids) m.updateAppWidget(id, build(c));
+        refresh(c, m, ids);
     }
 
     @Override
-    public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
-        for (int id : ids) m.updateAppWidget(id, build(c));
+    public void onUpdate(Context c, AppWidgetManager m, int[] ids) { refresh(c, m, ids); }
+
+    private static void refresh(Context c, AppWidgetManager m, int[] ids) {
+        for (int id : ids) m.updateAppWidget(id, build(c, id));
+        m.notifyAppWidgetViewDataChanged(ids, R.id.list);   // re-runs the list (and its day counts)
     }
 
-    private static RemoteViews build(Context c) {
-        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_bills);
-        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(c, 10, open,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-        for (int r : ROW) v.setViewVisibility(r, View.GONE);
-        v.setViewVisibility(R.id.more, View.GONE);
-
+    static JSONObject data(Context c) {
         String raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null);
-        if (raw == null) {
-            v.setTextViewText(R.id.left, "Open app");
-            v.setTextViewText(R.id.empty, "Open Shadow Coin once to fill this in");
-            v.setViewVisibility(R.id.empty, View.VISIBLE);
-            return v;
-        }
-        try {
-            JSONObject d = new JSONObject(raw);
-            LocalDate today = LocalDate.now();
-            v.setTextViewText(R.id.left, d.optString("left", "$0.00"));
-            v.setTextColor(R.id.left, d.optBoolean("neg") ? 0xFFF87171 : 0xFF2DD4BF);
-            String pd = d.optString("payday", "");
-            if (!pd.isEmpty()) {
-                LocalDate p = LocalDate.parse(pd);
-                long n = ChronoUnit.DAYS.between(today, p);
-                v.setTextViewText(R.id.leftLbl, n >= 0 ? "Left over until " + p.format(MD) + " payday · " + n + "d" : "Left over");
-            }
+        try { return raw == null ? null : new JSONObject(raw); } catch (Exception e) { return null; }
+    }
 
-            JSONArray bills = d.optJSONArray("bills");
-            int shown = 0, extra = 0;
-            for (int i = 0; bills != null && i < bills.length(); i++) {
+    /** Unpaid bills due within 7 days (or late), with day counts worked out for today. */
+    static List<Row> rows(Context c) {
+        List<Row> out = new ArrayList<>();
+        JSONObject d = data(c);
+        if (d == null) return out;
+        LocalDate today = LocalDate.now();
+        JSONArray bills = d.optJSONArray("bills");
+        for (int i = 0; bills != null && i < bills.length(); i++) {
+            try {
                 JSONObject b = bills.getJSONObject(i);
                 LocalDate due = LocalDate.parse(b.getString("due"));
                 long days = ChronoUnit.DAYS.between(today, due);
-                if (days > 7) continue;                       // only the 7-day window
-                if (shown >= ROW.length) { extra++; continue; }
+                if (days > 7) continue;
                 String when = days < 0 ? (-days) + (days == -1 ? " day late" : " days late")
                         : days == 0 ? "Due today" : days == 1 ? "Due tomorrow" : "Due " + due.format(MD) + " · " + days + "d";
-                v.setViewVisibility(ROW[shown], View.VISIBLE);
-                v.setTextViewText(NAME[shown], b.optString("name"));
-                v.setTextViewText(WHEN[shown], when);
-                v.setTextColor(WHEN[shown], days < 0 ? 0xFFF87171 : days <= 2 ? 0xFFFBBF24 : 0xFF8FA5A1);
-                v.setTextViewText(AMT[shown], b.optString("amt"));
-                shown++;
-            }
-            v.setViewVisibility(R.id.empty, shown == 0 ? View.VISIBLE : View.GONE);
-            v.setTextViewText(R.id.empty, "Nothing due in the next 7 days");
-            if (extra > 0) {
-                v.setTextViewText(R.id.more, "+" + extra + " more");
-                v.setViewVisibility(R.id.more, View.VISIBLE);
-            }
-        } catch (Exception e) {
-            v.setTextViewText(R.id.empty, "Open Shadow Coin to refresh");
-            v.setViewVisibility(R.id.empty, View.VISIBLE);
+                int color = days < 0 ? 0xFFF87171 : days <= 2 ? 0xFFFBBF24 : 0xFF8FA5A1;
+                out.add(new Row(b.optString("name"), b.optString("amt"), when, color));
+            } catch (Exception ignored) { }
         }
+        return out;
+    }
+
+    private static RemoteViews build(Context c, int widgetId) {
+        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_bills);
+        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent tap = PendingIntent.getActivity(c, 10, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        v.setOnClickPendingIntent(R.id.head, tap);
+        v.setOnClickPendingIntent(R.id.empty, tap);
+
+        // scrollable list, filled by BillsWidgetService; tapping a row opens the app
+        Intent svc = new Intent(c, BillsWidgetService.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
+        svc.setData(Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME)));
+        v.setRemoteAdapter(R.id.list, svc);
+        v.setEmptyView(R.id.list, R.id.empty);
+        v.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(c, 13,
+                new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+
+        JSONObject d = data(c);
+        if (d == null) {
+            v.setTextViewText(R.id.left, "Open app");
+            v.setTextViewText(R.id.empty, "Open Shadow Coin once to fill this in");
+            return v;
+        }
+        v.setTextViewText(R.id.left, d.optString("left", "$0.00"));
+        v.setTextColor(R.id.left, d.optBoolean("neg") ? 0xFFF87171 : 0xFF2DD4BF);
+        String pd = d.optString("payday", "");
+        if (!pd.isEmpty()) {
+            try {
+                LocalDate p = LocalDate.parse(pd);
+                long n = ChronoUnit.DAYS.between(LocalDate.now(), p);
+                v.setTextViewText(R.id.leftLbl, n >= 0 ? "Left over until " + p.format(MD) + " payday · " + n + "d" : "Left over");
+            } catch (Exception ignored) { }
+        }
+        int count = rows(c).size();
+        v.setTextViewText(R.id.count, count > 0 ? "DUE IN THE NEXT 7 DAYS · " + count : "DUE IN THE NEXT 7 DAYS");
+        v.setTextViewText(R.id.empty, "Nothing due in the next 7 days");
         return v;
     }
 }
