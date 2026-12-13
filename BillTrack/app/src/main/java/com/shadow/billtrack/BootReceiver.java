@@ -9,5 +9,6 @@ public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         Reminders.scheduleAll(c);
+        BillsWidget.updateAll(c);   // recount "due in N days" after reboot / clock change
     }
 }

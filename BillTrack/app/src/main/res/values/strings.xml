@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_bills_name">Bills &amp; leftover</string>
+    <string name="widget_bills_desc">Left over until payday and bills due in the next 7 days</string>
+    <string name="widget_quick_name">Quick add</string>
+    <string name="widget_quick_desc">Log a grocery trip or gas fill-up</string>
+</resources>

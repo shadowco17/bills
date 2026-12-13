@@ -25,6 +25,8 @@ import java.util.Iterator;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private boolean pageReady = false;
+    private String pendingQuick = null;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -34,7 +36,14 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true); // keeps your data saved on the phone
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                runQuick();
+            }
+        });
+        pendingQuick = getIntent().getStringExtra(QuickWidget.EXTRA);
         web.addJavascriptInterface(new Bridge(getApplicationContext()), "Android");
         setContentView(web);
         if (state != null) web.restoreState(state);
@@ -45,6 +54,22 @@ public class MainActivity extends Activity {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String q = intent.getStringExtra(QuickWidget.EXTRA);
+        if (q != null) { pendingQuick = q; runQuick(); }
+    }
+
+    /** Widget quick-add: open Spending at the grocery or gas entry once the page is loaded. */
+    private void runQuick() {
+        if (!pageReady || pendingQuick == null || web == null) return;
+        String kind = "gas".equals(pendingQuick) ? "gas" : "groc";
+        pendingQuick = null;
+        web.evaluateJavascript("window.__quick && window.__quick('" + kind + "')", null);
     }
 
     @Override
@@ -74,6 +99,10 @@ public class MainActivity extends Activity {
     class Bridge {
         private final Context ctx;
         Bridge(Context ctx) { this.ctx = ctx; }
+
+        /** Home-screen widget data (leftover + upcoming bills) */
+        @JavascriptInterface
+        public void widget(String json) { BillsWidget.save(ctx, json); }
 
         @JavascriptInterface
         public void sync(String json) {

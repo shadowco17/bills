@@ -601,7 +601,20 @@ var syncT;
 function syncReminders() {
   if (!window.Android) return;
   clearTimeout(syncT);
-  syncT = setTimeout(() => { try { window.Android.sync(JSON.stringify(buildReminders())); } catch (e) {} }, 800);
+  syncT = setTimeout(() => {
+    try { window.Android.sync(JSON.stringify(buildReminders())); } catch (e) {}
+    try { if (window.Android.widget) window.Android.widget(JSON.stringify(widgetData())); } catch (e) {}
+  }, 800);
+}
+/* home-screen widget: leftover + unpaid bills due within 14 days (the widget shows the next 7 and recounts days itself) */
+function widgetData() {
+  const M = money(), np = nextPayday(), bills = [];
+  S.bills.forEach(b => occsBetween(b, addDays(today, -60), addDays(today, 14)).forEach(o => {
+    if (isPaidK(b, o.k)) return;
+    bills.push({ name: b.name, amt: fmt(itemFor(b, o.k, o.d).amt), due: iso(o.d) });
+  }));
+  bills.sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
+  return { left: fmt(M.left), neg: M.left < 0, payday: np ? iso(np) : "", bills: bills.slice(0, 20), at: Date.now() };
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} syncReminders(); };
 
@@ -1181,6 +1194,15 @@ document.querySelectorAll("nav button").forEach(b => b.addEventListener("click",
   document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
   ["overview","bills","spend"].forEach(id => $(id).hidden = id !== b.dataset.tab);
 }));
+
+/* widget quick-add buttons: open Spending and jump to the grocery or gas entry */
+window.__quick = kind => {
+  document.querySelectorAll(".sheet").forEach(s => s.hidden = true);
+  document.body.style.overflow = "";
+  $("tab-spend").click();
+  const input = $(kind === "gas" ? "gasAmt" : "gAmt");
+  setTimeout(() => { input.scrollIntoView({ block: "center" }); input.focus(); }, 150);
+};
 
 // this month's real amount for a monthly bill
 document.addEventListener("input", e => {
