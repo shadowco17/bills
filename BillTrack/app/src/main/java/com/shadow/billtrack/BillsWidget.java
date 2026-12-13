@@ -69,13 +69,20 @@ public class BillsWidget extends AppWidgetProvider {
                 LocalDate due = LocalDate.parse(b.getString("due"));
                 long days = ChronoUnit.DAYS.between(today, due);
                 if (days > 7) continue;
-                String when = days < 0 ? (-days) + "d late"
-                        : days == 0 ? "Today" : days == 1 ? "Tomorrow" : due.format(MD) + " · " + days + "d";
+                String day = "Due " + ordinal(due.getDayOfMonth());
+                String when = days < 0 ? day + " · " + (-days) + "d late"
+                        : days == 0 ? "Due today" : day + " · " + days + "d";
                 int color = days < 0 ? 0xFFF87171 : days <= 2 ? 0xFFFBBF24 : 0xFF8FA5A1;
                 out.add(new Row(b.optString("name"), b.optString("amt"), when, color));
             } catch (Exception ignored) { }
         }
         return out;
+    }
+
+    /** 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th ... 21st */
+    static String ordinal(int n) {
+        String suf = (n % 100 >= 11 && n % 100 <= 13) ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th";
+        return n + suf;
     }
 
     private static RemoteViews build(Context c, int widgetId) {
