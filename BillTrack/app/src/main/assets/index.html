@@ -56,6 +56,9 @@ input, select, textarea { width: 100%; background: var(--surface); color: var(--
 .sheet-panel input, .sheet-panel select, .sheet-panel textarea { background: var(--bg); }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .money-in { font-family: var(--f-num); font-size: 18px; }
+.sign-wrap { display: flex; gap: 6px; }
+.sign-btn { flex: none; width: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--teal); font: 600 20px var(--f-num); cursor: pointer; padding: 0; }
+.sign-btn.on { background: var(--teal); color: var(--bg); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .grid2 > * { min-width: 0; }
 .full { grid-column: 1 / -1; }
@@ -214,7 +217,7 @@ form.add > * { min-width: 0; }
     </div>
     <div class="big" id="leftover">$0.00</div>
     <div class="hero-panel" id="heroPanel" hidden>
-      <div class="field"><label for="heroBal">Current balance</label><input id="heroBal" class="money-in" type="number" inputmode="decimal" step="0.01"></div>
+      <div class="field"><label for="heroBal">Current balance</label><div class="sign-wrap"><button class="sign-btn" type="button" data-sign aria-label="Switch balance between positive and negative">±</button><input id="heroBal" class="money-in" type="number" inputmode="decimal" step="0.01"></div></div>
       <div class="bankline" id="heroBank"></div>
     </div>
     <div class="math" id="math"></div>
@@ -323,7 +326,7 @@ form.add > * { min-width: 0; }
     <div class="group">
       <h2>Money</h2>
       <div class="grid2">
-        <div class="field"><label for="balance">Balance now</label><input id="balance" class="money-in" type="number" inputmode="decimal" step="0.01"></div>
+        <div class="field"><label for="balance">Balance now</label><div class="sign-wrap"><button class="sign-btn" type="button" data-sign aria-label="Switch balance between positive and negative">±</button><input id="balance" class="money-in" type="number" inputmode="decimal" step="0.01"></div></div>
         <div class="field"><label for="payFreq">I get paid</label>
           <select id="payFreq">
             <option value="weekly">Every week</option>
@@ -1092,8 +1095,8 @@ const notifOn = () => { try { return canNotif() && window.Android.notifAccess();
 function parseAlert(title, text) {
   const all = (title + " " + text).replace(/\s+/g, " ").trim(), low = all.toLowerCase();
   const out = { all };
-  const bal = all.match(/balance[^$]{0,30}\$\s?([\d,]+\.\d{2})/i);
-  if (bal) out.balance = parseFloat(bal[1].replace(/,/g, ""));
+  const bal = all.match(/balance[^$\d]{0,30}?([-−–]|\()?\s?\$\s?([-−–])?\s?([\d,]+\.\d{2})/i);
+  if (bal) out.balance = parseFloat(bal[3].replace(/,/g, "")) * (bal[1] || bal[2] ? -1 : 1);
   if (/declin|fail|reverse|pending refund|security|verify|code is|log ?in/i.test(low)) { out.skip = "not a purchase"; return out; }
   const m = all.replace(bal ? bal[0] : "\u0000", " ").match(/\$\s?([\d,]+\.\d{2})/);
   if (!m) { out.skip = bal ? "balance only" : "no amount"; return out; }
@@ -1150,6 +1153,7 @@ function render() {
   const a = document.activeElement;
   if (a !== $("balance")) $("balance").value = S.balance;
   if (a !== $("heroBal")) $("heroBal").value = S.balance;
+  markSign();
   $("payFreq").value = S.payFreq;
   if (a !== $("payAnchor")) $("payAnchor").value = S.payAnchor || "";
   if (a !== $("gBudget")) $("gBudget").value = S.groceryBudget;
@@ -1173,9 +1177,18 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") document.que
 $("openSettings").addEventListener("click", () => { render(); openSheet("settingsSheet"); });
 
 /* ---------- events ---------- */
-function setBalance(v) { S.balance = num(v); save(); renderSummary(); }
+function setBalance(v) { S.balance = num(v); save(); renderSummary(); markSign(); }
 $("balance").addEventListener("input", e => setBalance(e.target.value));
 $("heroBal").addEventListener("input", e => setBalance(e.target.value));
+// Android's number keypad has no minus key, so ± flips the sign of the balance
+document.addEventListener("click", e => {
+  if (!e.target.closest("[data-sign]")) return;
+  const inp = e.target.closest(".sign-wrap").querySelector("input");
+  S.balance = num(-num(inp.value)) || 0;
+  $("balance").value = $("heroBal").value = S.balance;
+  save(); renderSummary(); markSign();
+});
+function markSign() { document.querySelectorAll("[data-sign]").forEach(b => b.classList.toggle("on", S.balance < 0)); }
 $("heroToggle").addEventListener("click", e => {
   const open = e.currentTarget.getAttribute("aria-expanded") !== "true";
   e.currentTarget.setAttribute("aria-expanded", open);
