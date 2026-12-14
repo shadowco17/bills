@@ -1006,12 +1006,14 @@ async function bankSync(manual) {
     if (r.status !== 200) throw new Error(r.status === 403 ? "SimpleFIN turned this link off. Unlink and link again with a new token." : `Bank sync failed (error ${r.status || "no connection"}).`);
     const data = JSON.parse(r.body);
     const accts = data.accounts || [];
-    S.bank.accounts = accts.map(a => ({ id: a.id, name: a.name, org: (a.org && (a.org.name || a.org.domain)) || "" }));
+    S.bank.accounts = accts.map(a => ({ id: a.id, name: a.name, org: (a.org && (a.org.name || a.org.domain)) || "", bal: parseFloat(a["available-balance"] ?? a.balance) }));
     if (!accts.some(a => a.id === S.bank.accountId)) {
       const pick = accts.find(a => /check|spend/i.test(a.name)) || accts[0];
       S.bank.accountId = pick ? pick.id : "";
     }
     const acct = accts.find(a => a.id === S.bank.accountId);
+    const sav = savingsAccount();
+    if (sav && !isNaN(sav.bal)) S.savings = Math.max(0, Math.round(sav.bal * 100) / 100);
     let res = { paid: 0, groc: 0, gas: 0, inbox: 0, inc: 0 };
     if (acct) {
       const bal = parseFloat(acct["available-balance"] ?? acct.balance);
@@ -1031,6 +1033,13 @@ function ago(ms) {
   const m = Math.round((Date.now() - ms) / 60000);
   if (m < 1) return "just now"; if (m < 60) return m + " min ago";
   const h = Math.round(m / 60); return h < 24 ? h + " h ago" : Math.round(h / 24) + " d ago";
+}
+/** The bank account used for Savings: the one picked, or one named like "savings" when set to auto. */
+function savingsAccount() {
+  if (!bankLinked() || S.bank.savingsId === "none") return null;
+  const list = (S.bank.accounts || []).filter(a => a.id !== S.bank.accountId);
+  if (S.bank.savingsId) return list.find(a => a.id === S.bank.savingsId) || null;
+  return list.find(a => /sav|reserve|vault|goal/i.test(a.name)) || null;
 }
 function bankShortName() {
   const a = S.bank && S.bank.accounts && S.bank.accounts.find(x => x.id === S.bank.accountId);
@@ -1104,9 +1113,21 @@ function renderBank() {
     <div class="bankline"><span>${syncing ? "Syncing…" : S.bank.lastSync ? "Last sync " + ago(S.bank.lastSync) : "Not synced yet"}</span><span class="chip ok">Linked</span></div>
     ${S.bank.error ? `<p class="note" style="color:var(--bad)">${esc(S.bank.error)}</p>` : ""}
     ${opts ? `<div class="field"><label for="sfAcct">Account to track</label><select id="sfAcct">${opts}</select></div>` : ""}
+    ${savingsPicker()}
     <div class="row"><button class="btn" id="sfSync" type="button" ${syncing ? "disabled" : ""} style="flex:1">Sync now</button><button class="btn danger" id="sfUnlink" type="button">Unlink</button></div>`;
   sfWantToken();
   renderHeroBank();
+}
+function savingsPicker() {
+  const others = (S.bank.accounts || []).filter(a => a.id !== S.bank.accountId);
+  const cur = S.bank.savingsId || "", found = savingsAccount();
+  if (!others.length) return `<p class="note">No savings account is shared with Shadow Coin. To have it fill in your savings, share your savings account on SimpleFIN Bridge, then tap Sync now.</p>
+    <button class="btn ghost sm" id="sfOpenBridge" type="button" style="justify-self:start">Open SimpleFIN Bridge</button>`;
+  return `<div class="field"><label for="sfSav">Savings account</label><select id="sfSav">
+      <option value="" ${cur === "" ? "selected" : ""}>Auto-detect${cur === "" ? (found ? " (" + esc(found.name) + ")" : " (none found)") : ""}</option>
+      ${others.map(a => `<option value="${esc(a.id)}" ${a.id === cur ? "selected" : ""}>${esc(a.org ? a.org + " · " : "")}${esc(a.name)}${isNaN(a.bal) ? "" : " · " + fmt(a.bal)}</option>`).join("")}
+      <option value="none" ${cur === "none" ? "selected" : ""}>Don't use. I'll type my savings</option></select></div>
+    ${found ? `<p class="note">Savings fills in from ${esc(found.name)} on every sync.</p>` : ""}`;
 }
 function renderHeroBank() {
   $("heroBank").innerHTML = bankLinked()
@@ -1792,13 +1813,16 @@ $("bankBox").addEventListener("click", async e => {
     try { await bankClaim(tok); S.sfGuideDone = true; save(); renderBank(); } catch (err) { toast(err.message); t.disabled = false; t.textContent = "Link bank"; }
   }
   if (t.id === "sfSync") bankSync(true);
+  if (t.id === "sfOpenBridge") { try { window.Android.openUrl("https://bridge.simplefin.org/"); } catch (err) { window.open("https://bridge.simplefin.org/", "_blank"); } return; }
   if (t.id === "sfUnlink") {
     if (t.dataset.armed) { S.bank = null; commit("Bank unlinked"); return; }
     t.dataset.armed = "1"; t.textContent = "Tap again to unlink";
     setTimeout(() => { if (t.isConnected) { delete t.dataset.armed; t.textContent = "Unlink"; } }, 3000);
   }
 });
-$("bankBox").addEventListener("change", e => { if (e.target.id === "sfAcct") { S.bank.accountId = e.target.value; S.bank.seen = []; save(); bankSync(true); } });
+$("bankBox").addEventListener("change", e => {
+  if (e.target.id === "sfSav") { S.bank.savingsId = e.target.value; const a = savingsAccount(); if (a && !isNaN(a.bal)) S.savings = Math.max(0, Math.round(a.bal * 100) / 100); commit(a ? "Savings now follows " + a.name : "Savings: type it in Settings"); return; }
+  if (e.target.id === "sfAcct") { S.bank.accountId = e.target.value; S.bank.seen = []; save(); bankSync(true); } });
 let clearArmed = false;
 $("clearAll").addEventListener("click", e => {
   if (!clearArmed) { clearArmed = true; e.target.textContent = "Tap again to clear"; setTimeout(()=>{ clearArmed = false; e.target.textContent = "Clear sample data"; }, 3000); return; }
@@ -2271,6 +2295,10 @@ const _render = render;
 render = function () {
   _render();
   if (document.activeElement !== $("savingsIn")) $("savingsIn").value = S.savings || "";
+  const fromBank = savingsAccount();
+  $("savingsIn").disabled = !!fromBank;
+  $("savingsIn").title = fromBank ? "Filled in from " + fromBank.name : "";
+  document.querySelector('label[for="savingsIn"]').textContent = fromBank ? `Savings (from ${fromBank.name}, kept separate)` : "Savings (optional, kept separate)";
   renderPayback(); renderTrends(); renderCal(); renderThemes(); renderIcons(); renderImage(); renderLock(); renderBackup();
 };
 
