@@ -22,6 +22,22 @@ android {
             keyAlias = "billtrack"
             keyPassword = "billtrack"
         }
+        create("release") {
+            storeFile = file("billtrack.keystore")
+            storePassword = "billtrack"
+            keyAlias = "billtrack"
+            keyPassword = "billtrack"
+        }
+    }
+
+    // Optimized build: smaller and faster, signed with the same key so it updates over older versions
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     compileOptions {

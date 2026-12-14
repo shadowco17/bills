@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]   # every branch builds; only main publishes a release
   workflow_dispatch:
 
 permissions:
@@ -31,16 +31,17 @@ jobs:
           if [ -z "$KEYSTORE_B64" ]; then echo "The KEYSTORE_B64 secret is missing. Add it in Settings > Secrets and variables > Actions."; exit 1; fi
           echo "$KEYSTORE_B64" | base64 -d > app/billtrack.keystore
       - name: Build
-        run: gradle assembleDebug -PbuildNum=${{ github.run_number }}
+        run: gradle assembleRelease -PbuildNum=${{ github.run_number }}
       - name: Rename
-        run: cp app/build/outputs/apk/debug/app-debug.apk BillTrack.apk
+        run: cp app/build/outputs/apk/release/app-release.apk BillTrack.apk
       - uses: actions/upload-artifact@v4
         with:
           name: BillTrack-apk
           path: BillTrack/BillTrack.apk
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="$(git log -1 --pretty=%s)"
+          NOTES="$(git log -1 --pretty=%B)"
           gh release create "v1.${{ github.run_number }}" BillTrack.apk --title "Shadow Coin v1.${{ github.run_number }}" --notes "$NOTES"

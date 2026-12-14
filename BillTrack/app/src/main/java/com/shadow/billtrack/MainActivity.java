@@ -11,6 +11,17 @@ import android.provider.Settings;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.app.KeyguardManager;
+import android.content.ComponentName;
+import android.hardware.biometrics.BiometricPrompt;
+import android.net.Uri;
+import android.os.CancellationSignal;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -33,6 +44,14 @@ public class MainActivity extends Activity {
     private String pendingShare = null;
     private volatile boolean wantToken = false;
     private long lastClipStamp = -1;
+    private static final int REQ_KEYGUARD = 41, REQ_BACKUP = 42, REQ_RESTORE = 43;
+    private FrameLayout root;
+    private View lockView;
+    private boolean locked = false, authing = false;
+    private long stoppedAt = 0;
+    private String pendingBackup = null;
+    private Runnable afterAuth = null, afterAuthFail = null;
+    static final String[] ICONS = {"teal", "purple", "blue", "pink", "gold", "red", "green"};
     private static final java.util.regex.Pattern TOKEN_LIKE = java.util.regex.Pattern.compile("[A-Za-z0-9+/_-]{40,}={0,2}");
 
     @Override
@@ -55,7 +74,12 @@ public class MainActivity extends Activity {
         pendingShare = sharedText(getIntent());
         web.addJavascriptInterface(new Bridge(getApplicationContext()), "Android");
         Updater.cleanup(getApplicationContext()); // delete any leftover update APK
-        setContentView(web);
+        root = new FrameLayout(this);
+        root.addView(web);
+        lockView = buildLockView();
+        root.addView(lockView);
+        setContentView(root);
+        if (lockOn(this)) lockNow(); else lockView.setVisibility(View.GONE);
         if (state != null) web.restoreState(state);
         else web.loadUrl("file:///android_asset/index.html");
 
@@ -153,6 +177,150 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        if (!authing) stoppedAt = System.currentTimeMillis();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (lockOn(this) && !locked && stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 30000) lockNow();
+        stoppedAt = 0;
+    }
+
+    /* ---------- app lock (fingerprint / face / phone PIN) ---------- */
+    static boolean lockOn(Context c) { return c.getSharedPreferences("billtrack", MODE_PRIVATE).getBoolean("lock", false); }
+
+    private boolean lockAvailable() {
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isDeviceSecure();
+    }
+
+    private View buildLockView() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setGravity(Gravity.CENTER);
+        v.setBackgroundColor(0xFF040807);
+        v.setClickable(true);
+        TextView t = new TextView(this);
+        t.setText("Shadow Coin is locked");
+        t.setTextColor(0xFFE6F2F0);
+        t.setTextSize(20);
+        t.setGravity(Gravity.CENTER);
+        v.addView(t);
+        Button b = new Button(this);
+        b.setText("Unlock");
+        b.setAllCaps(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = 40;
+        b.setLayoutParams(lp);
+        b.setOnClickListener(x -> unlockPrompt());
+        v.addView(b);
+        return v;
+    }
+
+    private void lockNow() {
+        locked = true;
+        lockView.setVisibility(View.VISIBLE);
+        lockView.post(this::unlockPrompt);
+    }
+
+    private void unlockPrompt() {
+        authenticate("Unlock Shadow Coin", () -> { locked = false; lockView.setVisibility(View.GONE); }, null);
+    }
+
+    /** Fingerprint/face with the phone PIN as backup. Runs ok on success, fail on cancel/error. */
+    private void authenticate(String title, Runnable ok, Runnable fail) {
+        if (authing) return;
+        if (!lockAvailable()) { if (ok != null) ok.run(); return; } // phone has no screen lock: nothing to check against
+        authing = true;
+        afterAuth = ok; afterAuthFail = fail;
+        if (Build.VERSION.SDK_INT >= 28) {
+            BiometricPrompt.Builder bp = new BiometricPrompt.Builder(this).setTitle(title);
+            if (Build.VERSION.SDK_INT >= 30) {
+                bp.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+                        | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+            } else if (Build.VERSION.SDK_INT == 29) {
+                bp.setDeviceCredentialAllowed(true);
+            } else {
+                bp.setNegativeButton("Use PIN", getMainExecutor(), (d, w) -> { authing = false; keyguardPrompt(title); });
+            }
+            try {
+                bp.build().authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { authDone(true); }
+                    @Override public void onAuthenticationError(int code, CharSequence msg) {
+                        // Android 9 with no fingerprint enrolled: fall back to the phone PIN
+                        if (Build.VERSION.SDK_INT == 28 && code != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED && code != BiometricPrompt.BIOMETRIC_ERROR_CANCELED) { authing = false; keyguardPrompt(title); return; }
+                        authDone(false);
+                    }
+                });
+                return;
+            } catch (Exception e) { authing = false; }
+        }
+        keyguardPrompt(title);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void keyguardPrompt(String title) {
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        Intent i = km == null ? null : km.createConfirmDeviceCredentialIntent(title, "");
+        if (i == null) { authDone(true); return; }
+        authing = true;
+        startActivityForResult(i, REQ_KEYGUARD);
+    }
+
+    private void authDone(boolean ok) {
+        authing = false;
+        Runnable r = ok ? afterAuth : afterAuthFail;
+        afterAuth = null; afterAuthFail = null;
+        if (r != null) r.run();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_KEYGUARD) { authDone(res == RESULT_OK); return; }
+        if (req == REQ_BACKUP) {
+            String json = pendingBackup; pendingBackup = null;
+            boolean ok = false; String msg = "Backup cancelled";
+            if (res == RESULT_OK && data != null && data.getData() != null && json != null) {
+                try (OutputStream o = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                    o.write(json.getBytes(StandardCharsets.UTF_8)); ok = true; msg = "Backup saved";
+                } catch (Exception e) { msg = "Couldn't save the backup"; }
+            }
+            js("window.__backup && window.__backup(" + ok + "," + JSONObject.quote(msg) + ")");
+            return;
+        }
+        if (req == REQ_RESTORE) {
+            String text = null;
+            if (res == RESULT_OK && data != null && data.getData() != null) {
+                try (InputStream in = getContentResolver().openInputStream(data.getData())) { text = readAll(in); }
+                catch (Exception e) { text = null; }
+            }
+            js("window.__restore && window.__restore(" + (text == null ? "null" : JSONObject.quote(text)) + ")");
+        }
+    }
+
+    private void js(String code) { runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); }); }
+
+    /* ---------- launcher icon choice (activity-aliases in the manifest) ---------- */
+    private void applyIcon(String name) {
+        PackageManager pm = getPackageManager();
+        boolean known = false;
+        for (String n : ICONS) if (n.equals(name)) known = true;
+        if (!known) return;
+        // enable the new one first so the app always has a launcher entry
+        pm.setComponentEnabledSetting(new ComponentName(this, getPackageName() + ".Icon_" + name),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+        for (String n : ICONS) if (!n.equals(name)) {
+            pm.setComponentEnabledSetting(new ComponentName(this, getPackageName() + ".Icon_" + n),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+        }
+        getSharedPreferences("billtrack", MODE_PRIVATE).edit().putString("icon", name).apply();
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         ChimeListener.onNew = null;
@@ -245,6 +413,68 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openInstallPermission() { Updater.openInstallPermission(ctx); }
+
+        /* ---------- app lock ---------- */
+        @JavascriptInterface
+        public boolean lockAvailable() { return MainActivity.this.lockAvailable(); }
+
+        @JavascriptInterface
+        public boolean lockOn() { return MainActivity.lockOn(ctx); }
+
+        /** Turning the lock on or off asks for the fingerprint/PIN first. Answers via window.__lock(on, msg). */
+        @JavascriptInterface
+        public void setLock(final boolean on) {
+            runOnUiThread(() -> {
+                if (on && !MainActivity.this.lockAvailable()) { js("window.__lock && window.__lock(false," + JSONObject.quote("Set a screen lock (PIN, pattern or fingerprint) on your phone first.") + ")"); return; }
+                authenticate(on ? "Turn on app lock" : "Turn off app lock", () -> {
+                    ctx.getSharedPreferences("billtrack", MODE_PRIVATE).edit().putBoolean("lock", on).apply();
+                    js("window.__lock && window.__lock(" + on + "," + JSONObject.quote(on ? "App lock on" : "App lock off") + ")");
+                }, () -> js("window.__lock && window.__lock(" + MainActivity.lockOn(ctx) + ",\"\")"));
+            });
+        }
+
+        /* ---------- catch-up reminder ---------- */
+        @JavascriptInterface
+        public void notifyNow(String title, String text) {
+            Reminders.show(ctx, 500 + (int) (Math.abs((long) (title + text).hashCode()) % 400), title, text);
+        }
+
+        /* ---------- backup & restore ---------- */
+        /** Lets the user pick where to save a backup file (Answers via window.__backup(ok, msg)). */
+        @JavascriptInterface
+        public void backupSave(String name, String json) {
+            pendingBackup = json;
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("application/json");
+            i.putExtra(Intent.EXTRA_TITLE, name);
+            runOnUiThread(() -> {
+                try { startActivityForResult(i, REQ_BACKUP); }
+                catch (Exception e) { pendingBackup = null; js("window.__backup && window.__backup(false,\"Couldn't open the file picker\")"); }
+            });
+        }
+
+        /** Weekly automatic backup to Downloads/ShadowCoin. Returns the folder, or "" if it failed. */
+        @JavascriptInterface
+        public String backupAuto(String name, String json) {
+            try { return Backup.writeDownloads(ctx, name, json); } catch (Exception e) { return ""; }
+        }
+
+        /** Opens the file picker to restore a backup (answers via window.__restore(text)). */
+        @JavascriptInterface
+        public void restorePick() {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            runOnUiThread(() -> { try { startActivityForResult(i, REQ_RESTORE); } catch (Exception ignored) {} });
+        }
+
+        /* ---------- launcher icon ---------- */
+        @JavascriptInterface
+        public String getIcon() { return ctx.getSharedPreferences("billtrack", MODE_PRIVATE).getString("icon", "teal"); }
+
+        @JavascriptInterface
+        public void setIcon(String name) { runOnUiThread(() -> applyIcon(name)); }
 
         @JavascriptInterface
         public void test() {
