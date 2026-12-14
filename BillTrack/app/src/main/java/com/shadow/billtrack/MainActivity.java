@@ -2,6 +2,9 @@ package com.shadow.billtrack;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
@@ -27,6 +30,10 @@ public class MainActivity extends Activity {
     private WebView web;
     private boolean pageReady = false;
     private String pendingQuick = null;
+    private String pendingShare = null;
+    private volatile boolean wantToken = false;
+    private long lastClipStamp = -1;
+    private static final java.util.regex.Pattern TOKEN_LIKE = java.util.regex.Pattern.compile("[A-Za-z0-9+/_-]{40,}={0,2}");
 
     @Override
     protected void onCreate(Bundle state) {
@@ -41,9 +48,11 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
                 runQuick();
+                runShare();
             }
         });
         pendingQuick = getIntent().getStringExtra(QuickWidget.EXTRA);
+        pendingShare = sharedText(getIntent());
         web.addJavascriptInterface(new Bridge(getApplicationContext()), "Android");
         setContentView(web);
         if (state != null) web.restoreState(state);
@@ -62,6 +71,8 @@ public class MainActivity extends Activity {
         setIntent(intent);
         String q = intent.getStringExtra(QuickWidget.EXTRA);
         if (q != null) { pendingQuick = q; runQuick(); }
+        String sh = sharedText(intent);
+        if (sh != null) { pendingShare = sh; runShare(); }
     }
 
     /** Widget quick-add: open Spending at the grocery or gas entry once the page is loaded. */
@@ -70,6 +81,49 @@ public class MainActivity extends Activity {
         String kind = "gas".equals(pendingQuick) ? "gas" : "groc";
         pendingQuick = null;
         web.evaluateJavascript("window.__quick && window.__quick('" + kind + "')", null);
+    }
+
+    /** Text shared to Shadow Coin from another app (e.g. a SimpleFIN setup token). */
+    private static String sharedText(Intent i) {
+        if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return null;
+        CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        return t == null ? null : t.toString();
+    }
+
+    private void runShare() {
+        if (!pageReady || pendingShare == null || web == null) return;
+        String js = "window.__sfShare && window.__sfShare(" + JSONObject.quote(pendingShare) + ")";
+        pendingShare = null;
+        web.evaluateJavascript(js, null);
+    }
+
+    /** While the bank isn't linked, look for a freshly copied SimpleFIN token whenever the app comes back into view. */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus || !wantToken || !pageReady || web == null) return;
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return;
+            ClipDescription d = cm.getPrimaryClipDescription();
+            if (d == null || !(d.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) || d.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML))) return;
+            // Only read a clip we haven't looked at yet (avoids Android's "pasted" toast on every return)
+            if (Build.VERSION.SDK_INT >= 26) {
+                long stamp = d.getTimestamp();
+                if (stamp == lastClipStamp) return;
+                lastClipStamp = stamp;
+            }
+            String text = clipText(cm);
+            if (text == null || !TOKEN_LIKE.matcher(text).find()) return;
+            web.evaluateJavascript("window.__sfClip && window.__sfClip(" + JSONObject.quote(text) + ")", null);
+        } catch (Exception ignored) {}
+    }
+
+    private String clipText(ClipboardManager cm) {
+        ClipData c = cm.getPrimaryClip();
+        if (c == null || c.getItemCount() == 0) return null;
+        CharSequence t = c.getItemAt(0).coerceToText(this);
+        return t == null ? null : t.toString();
     }
 
     @Override
@@ -134,6 +188,27 @@ public class MainActivity extends Activity {
             Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try { ctx.startActivity(i); } catch (Exception ignored) {}
+        }
+
+        /** The page says whether it's waiting for a SimpleFIN token (bank not linked yet). */
+        @JavascriptInterface
+        public void wantToken(boolean want) { wantToken = want; }
+
+        /** Paste button: read the clipboard on the UI thread (the app is in front when tapped). */
+        @JavascriptInterface
+        public String readClip() {
+            final String[] out = {""};
+            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    String t = cm == null ? null : clipText(cm);
+                    if (t != null) out[0] = t;
+                } catch (Exception ignored) {}
+                done.countDown();
+            });
+            try { done.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+            return out[0];
         }
 
         @JavascriptInterface

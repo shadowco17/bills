@@ -545,7 +545,7 @@ function blankState(keep) {
   return { sample: false, balance: 0, payFreq: keep?.payFreq || "biweekly", payAnchor: keep?.payAnchor || "", remindTime: keep?.remindTime || "09:00",
     groceryBudget: 0, gasBudget: 0, month: curMonth, bills: [], groceries: [], gas: [], plans: [], inbox: [],
     stations: keep?.stations || [], income: [], hist: {}, payAmt: keep?.payAmt || 0, gasStation: keep?.gasStation || "",
-    calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null };
+    calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null, sfGuideDone: !!keep?.sfGuideDone };
 }
 function sampleState() {
   const s = blankState();
@@ -740,7 +740,36 @@ function accessParts() {
   const auth = "Basic " + btoa(decodeURIComponent(u.username) + ":" + decodeURIComponent(u.password));
   return { auth, base: u.origin + u.pathname.replace(/\/$/, "") };
 }
+const SF_CREATE_URL = "https://bridge.simplefin.org/simplefin/create";
+/** Pulls a SimpleFIN setup token out of any text (clipboard, share, paste). Returns the token or "". */
+function findSfToken(text) {
+  const parts = String(text || "").match(/[A-Za-z0-9+/_-]{40,}={0,2}/g) || [];
+  for (const p of parts) {
+    try { const u = atob(p.replace(/-/g, "+").replace(/_/g, "/")); if (/^https:\/\/\S+\/claim\/\S+$/.test(u.trim())) return p; } catch (e) {}
+  }
+  return "";
+}
+const sfTried = new Set();
+let sfLinking = false;
+/** Auto-link when a token shows up from the clipboard or the Share menu. */
+async function sfAutoLink(text, from) {
+  const tok = findSfToken(text);
+  if (!tok || bankLinked() || sfLinking || sfTried.has(tok)) return;
+  sfTried.add(tok);
+  sfLinking = true;
+  if ($("settingsSheet").hidden) { render(); openSheet("settingsSheet"); }
+  renderBank();
+  toast(`Found your SimpleFIN token${from ? " " + from : ""}. Linking…`);
+  try { await bankClaim(tok); S.sfGuideDone = true; save(); toast("Bank linked"); }
+  catch (err) { toast(err.message); }
+  finally { sfLinking = false; renderBank(); }
+}
+window.__sfClip = t => sfAutoLink(t, "in your clipboard");
+window.__sfShare = t => sfAutoLink(t, "");
+function sfWantToken() { try { window.Android.wantToken(!bankLinked()); } catch (e) {} }
+
 async function bankClaim(token) {
+  token = findSfToken(token) || token;
   let claim;
   try { claim = atob(token.trim()); } catch (e) { throw new Error("That doesn't look like a SimpleFIN setup token. Copy the whole token and try again."); }
   if (!/^https:\/\//.test(claim)) throw new Error("That doesn't look like a SimpleFIN setup token. Copy the whole token and try again.");
@@ -885,16 +914,25 @@ function renderBank() {
   const box = $("bankBox"); if (!box) return;
   const app = !!(window.Android && window.Android.http);
   if (!bankLinked()) {
-    box.innerHTML = app ? `
-      <ol class="steps">
-        <li>Sign up at bridge.simplefin.org and connect Chime there.</li>
-        <li>Choose <b>New app connection</b> and copy the setup token.</li>
-        <li>Paste it below and tap Link.</li>
-      </ol>
+    const done = !!S.sfGuideDone;
+    box.innerHTML = app ? (sfLinking ? `<p class="note">Linking your bank…</p>` : `
+      ${done ? `<button class="btn ghost sm" id="sfShowGuide" type="button" style="justify-self:start">Show setup steps</button>` : `
+      <div class="sfguide">
+        <ol class="steps">
+          <li>Tap <b>Open SimpleFIN Bridge</b> and make an account (about $1.50/mo or $15/yr).</li>
+          <li>Under <b>Financial Institutions</b>, add <b>Chime</b>.</li>
+          <li>Under <b>Apps</b>, tap <b>New Connection</b>, name it "Shadow Coin", then <b>Create Setup Token</b>.</li>
+          <li>Tap <b>Copy</b> and come back here. Shadow Coin grabs the token and links by itself.</li>
+        </ol>
+        <button class="btn" id="sfOpen" type="button">Open SimpleFIN Bridge</button>
+        <button class="btn ghost sm" id="sfHideGuide" type="button" style="justify-self:start">I have an account, hide these steps</button>
+      </div>`}
+      <p class="note">Tip: you can also share the token to Shadow Coin from the Share menu.</p>
       <textarea id="sfToken" rows="3" placeholder="Paste SimpleFIN setup token" aria-label="SimpleFIN setup token"></textarea>
-      <button class="btn" id="sfLink" type="button">Link bank</button>
-      <p class="note">Once linked, the app pulls your balance, marks matching bills paid, logs grocery and gas purchases, and lists other charges for you to sort. It syncs when you open the app (at most every 4 hours) or when you tap Sync.</p>`
+      <div class="row"><button class="btn" id="sfLink" type="button" style="flex:1">Link bank</button><button class="btn ghost" id="sfPaste" type="button">Paste</button></div>
+      <p class="note">Once linked, the app pulls your balance, marks matching bills paid, logs grocery and gas purchases, and lists other charges for you to sort. It syncs when you open the app (at most every 4 hours) or when you tap Sync.</p>`)
       : `<p class="note">Bank linking works in the Shadow Coin Android app.</p>`;
+    sfWantToken();
     return;
   }
   const opts = (S.bank.accounts || []).map(a => `<option value="${esc(a.id)}" ${a.id === S.bank.accountId ? "selected" : ""}>${esc(a.org ? a.org + " · " : "")}${esc(a.name)}</option>`).join("");
@@ -903,6 +941,7 @@ function renderBank() {
     ${S.bank.error ? `<p class="note" style="color:var(--bad)">${esc(S.bank.error)}</p>` : ""}
     ${opts ? `<div class="field"><label for="sfAcct">Account to track</label><select id="sfAcct">${opts}</select></div>` : ""}
     <div class="row"><button class="btn" id="sfSync" type="button" ${syncing ? "disabled" : ""} style="flex:1">Sync now</button><button class="btn danger" id="sfUnlink" type="button">Unlink</button></div>`;
+  sfWantToken();
   renderHeroBank();
 }
 function renderHeroBank() {
@@ -1502,10 +1541,20 @@ $("supportBtn").addEventListener("click", () => {
 /* ---------- settings: bank + data ---------- */
 $("bankBox").addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
+  if (t.id === "sfOpen") { try { window.Android.openUrl(SF_CREATE_URL); } catch (err) { window.open(SF_CREATE_URL, "_blank"); } return; }
+  if (t.id === "sfHideGuide") { S.sfGuideDone = true; save(); renderBank(); return; }
+  if (t.id === "sfShowGuide") { S.sfGuideDone = false; save(); renderBank(); return; }
+  if (t.id === "sfPaste") {
+    let txt = "";
+    try { txt = window.Android.readClip() || ""; } catch (err) { try { txt = await navigator.clipboard.readText(); } catch (e2) {} }
+    const tok = findSfToken(txt);
+    if (!tok) { toast("No SimpleFIN token in your clipboard. Tap Copy on SimpleFIN first."); return; }
+    $("sfToken").value = tok; return;
+  }
   if (t.id === "sfLink") {
     const tok = $("sfToken").value; if (!tok.trim()) { toast("Paste your setup token first"); return; }
     t.disabled = true; t.textContent = "Linking…";
-    try { await bankClaim(tok); } catch (err) { toast(err.message); t.disabled = false; t.textContent = "Link bank"; }
+    try { await bankClaim(tok); S.sfGuideDone = true; save(); renderBank(); } catch (err) { toast(err.message); t.disabled = false; t.textContent = "Link bank"; }
   }
   if (t.id === "sfSync") bankSync(true);
   if (t.id === "sfUnlink") {
