@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: ["**"]   # every branch builds; only main publishes a release
+    paths-ignore: ["**.md", "docs/**"]   # README and screenshots don't make a new app version
   workflow_dispatch:
 
 permissions:
