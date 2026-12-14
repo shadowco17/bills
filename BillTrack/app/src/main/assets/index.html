@@ -187,6 +187,14 @@ form.add > * { min-width: 0; }
 .mini-left.neg { background: color-mix(in srgb, var(--bad) 16%, transparent); }
 
 .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 40; background: var(--teal); color: var(--teal-ink); padding: 8px 16px; border-radius: 99px; font-weight: 600; font-size: 13px; max-width: calc(100% - 32px); text-align: center; }
+.upd-banner { margin-top: 12px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--teal-deep); background: color-mix(in srgb, var(--teal) 10%, var(--surface)); font-size: 13px; }
+.upd-banner b { color: var(--teal); }
+.upd-banner .grow { flex: 1; min-width: 0; }
+.upd-banner .btn { padding: 8px 12px; }
+.upd-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.upd-bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.upd-bar i { display: block; height: 100%; width: 0; background: var(--teal); transition: width .2s; }
+.upd-notes { font-size: 12px; color: var(--muted); white-space: pre-wrap; max-height: 120px; overflow: auto; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -206,6 +214,12 @@ form.add > * { min-width: 0; }
       </button>
     </div>
   </header>
+
+  <div class="upd-banner" id="updBanner" hidden role="status">
+    <div class="grow"><b id="updBannerVer">Update ready</b><div style="color:var(--muted);font-size:12px">A new version of Shadow Coin is out.</div></div>
+    <button class="btn ghost" id="updLater" type="button">Later</button>
+    <button class="btn" id="updNow" type="button">Update</button>
+  </div>
 
   <div class="hero" aria-live="polite">
     <div class="hero-top">
@@ -353,6 +367,16 @@ form.add > * { min-width: 0; }
     <div class="group">
       <h2>Bank link (SimpleFIN)</h2>
       <div id="bankBox" style="display:grid;gap:10px"></div>
+    </div>
+    <div class="group" id="updGroup" hidden>
+      <h2>App updates</h2>
+      <div class="upd-row"><span>Installed version</span><b class="num" id="updCur">—</b></div>
+      <div class="upd-row"><span>Check for updates automatically</span><button class="check" id="updAuto" type="button" aria-pressed="true" aria-label="Check for updates automatically"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+      <p class="note" id="updStatus">Shadow Coin checks GitHub for new versions when you open it.</p>
+      <div class="upd-bar" id="updBarWrap" hidden><i id="updBar"></i></div>
+      <div class="upd-notes" id="updNotes" hidden></div>
+      <button class="btn ghost" id="updCheck" type="button">Check for updates</button>
+      <button class="btn" id="updInstall" type="button" hidden>Download &amp; install</button>
     </div>
     <div class="group" id="supportGroup" hidden>
       <h2>Support Shadow Coin</h2>
@@ -1529,6 +1553,77 @@ $("planForm").addEventListener("submit", e => {
   S.plans.push({ id: uid(), name: $("pName").value.trim(), amount: num($("pAmt").value), added: iso(today), due: mode === "save" ? due : "", mode });
   e.target.reset(); setPlanMode("save"); commit("Added to plan");
 });
+
+/* ---------- self-update (Android app only) ---------- */
+const UPD = { info: null, busy: false, waitingPerm: false };
+const canUpdate = () => !!(window.Android && window.Android.updateCheck);
+function updSet(msg) { $("updStatus").textContent = msg; }
+function updUI() {
+  const i = UPD.info, newer = !!(i && i.newer);
+  $("updAuto").setAttribute("aria-pressed", S.autoUpdate === false ? "false" : "true");
+  $("updInstall").hidden = !newer || UPD.busy;
+  $("updCheck").hidden = UPD.busy;
+  $("updCheck").disabled = false;
+  $("updNotes").hidden = !newer || !i.notes;
+  if (newer && i.notes) $("updNotes").textContent = "What's new: " + i.notes;
+  const dismissed = newer && S.updSkip === i.latest;
+  $("updBanner").hidden = !newer || UPD.busy || dismissed;
+  if (newer) $("updBannerVer").textContent = "Update ready: " + i.latest;
+}
+function updCheck(manual) {
+  if (!canUpdate() || UPD.busy) return;
+  if (manual) { updSet("Checking…"); $("updCheck").disabled = true; }
+  UPD.manual = !!manual;
+  try { window.Android.updateCheck(); } catch (e) {}
+}
+function updInstall() {
+  const i = UPD.info; if (!i || !i.newer || UPD.busy) return;
+  if (!window.Android.canInstall()) {
+    UPD.waitingPerm = true;
+    updSet("One-time step: allow Shadow Coin to install updates, then come back.");
+    toast("Turn on \"Allow from this source\", then come back");
+    window.Android.openInstallPermission();
+    return;
+  }
+  UPD.busy = true; $("updBarWrap").hidden = false; $("updBar").style.width = "0%";
+  updSet("Downloading " + i.latest + "…"); updUI();
+  window.Android.updateInstall(i.url);
+}
+window.__upd = e => {
+  if (e.type === "check") {
+    UPD.info = e; S.updLastCheck = Date.now(); save();
+    if (e.newer) { const mb = e.size ? " (" + (e.size / 1048576).toFixed(1) + " MB)" : ""; updSet(e.latest + " is available" + mb + ". You have v" + e.current + "."); }
+    else updSet("You're on the latest version (v" + e.current + ").");
+    if (UPD.manual && !e.newer) toast("Shadow Coin is up to date");
+  } else if (e.type === "progress") {
+    if (e.pct >= 0) { $("updBar").style.width = e.pct + "%"; updSet("Downloading… " + e.pct + "%"); }
+  } else if (e.type === "downloaded") {
+    $("updBar").style.width = "100%"; updSet("Downloaded. Getting the installer ready…");
+  } else if (e.type === "installing") {
+    UPD.busy = false; $("updBarWrap").hidden = true;
+    updSet("Tap Install on the next screen. Shadow Coin restarts on the new version.");
+  } else if (e.type === "needPermission") {
+    UPD.busy = false; $("updBarWrap").hidden = true; updInstall();
+  } else if (e.type === "error") {
+    UPD.busy = false; $("updBarWrap").hidden = true; updSet(e.msg); if (UPD.manual || e.msg) toast(e.msg);
+  }
+  updUI();
+};
+window.__updResume = allowed => {
+  if (UPD.waitingPerm && allowed) { UPD.waitingPerm = false; updInstall(); }
+  else if (UPD.waitingPerm) updSet("Install permission is still off. Tap Download & install to try again.");
+};
+if (canUpdate()) {
+  $("updGroup").hidden = false;
+  try { $("updCur").textContent = "v" + window.Android.appVersion(); } catch (e) {}
+  updUI();
+  if (S.autoUpdate !== false) setTimeout(() => updCheck(false), 2500); // quick check each time the app opens
+}
+$("updCheck").addEventListener("click", () => updCheck(true));
+$("updInstall").addEventListener("click", updInstall);
+$("updNow").addEventListener("click", () => { render(); openSheet("settingsSheet"); $("updGroup").scrollIntoView({ block: "center" }); updInstall(); });
+$("updLater").addEventListener("click", () => { if (UPD.info) { S.updSkip = UPD.info.latest; save(); } updUI(); });
+$("updAuto").addEventListener("click", () => { S.autoUpdate = S.autoUpdate === false; save(); updUI(); if (S.autoUpdate) updCheck(false); });
 
 /* ---------- support / donations (hidden until SUPPORT_ON = true) ---------- */
 const SUPPORT_ON = true;

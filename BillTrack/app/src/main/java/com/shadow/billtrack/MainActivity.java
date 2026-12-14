@@ -54,6 +54,7 @@ public class MainActivity extends Activity {
         pendingQuick = getIntent().getStringExtra(QuickWidget.EXTRA);
         pendingShare = sharedText(getIntent());
         web.addJavascriptInterface(new Bridge(getApplicationContext()), "Android");
+        Updater.cleanup(getApplicationContext()); // delete any leftover update APK
         setContentView(web);
         if (state != null) web.restoreState(state);
         else web.loadUrl("file:///android_asset/index.html");
@@ -131,6 +132,24 @@ public class MainActivity extends Activity {
         super.onResume();
         ChimeListener.onNew = () -> runOnUiThread(this::pushNotifs);
         pushNotifs();
+        // Back from "Install unknown apps" settings, or the Install prompt was cancelled/failed
+        if (web != null && pageReady) {
+            String msg = InstallReceiver.lastMessage;
+            InstallReceiver.lastMessage = null;
+            if (msg != null) sendUpdate(updEvent("error", msg));
+            web.evaluateJavascript("window.__updResume && window.__updResume(" + Updater.canInstall(this) + ")", null);
+        }
+    }
+
+    private void sendUpdate(JSONObject e) {
+        final String js = "window.__upd && window.__upd(" + e.toString() + ")";
+        runOnUiThread(() -> { if (web != null) web.evaluateJavascript(js, null); });
+    }
+
+    private static JSONObject updEvent(String type, String msg) {
+        JSONObject o = new JSONObject();
+        try { o.put("type", type); o.put("msg", msg); } catch (Exception ignored) {}
+        return o;
     }
 
     @Override
@@ -210,6 +229,22 @@ public class MainActivity extends Activity {
             try { done.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
             return out[0];
         }
+
+        /* ---------- self-update (window.__upd gets the events) ---------- */
+        @JavascriptInterface
+        public String appVersion() { return Updater.currentName(ctx); }
+
+        @JavascriptInterface
+        public void updateCheck() { Updater.check(ctx, MainActivity.this::sendUpdate); }
+
+        @JavascriptInterface
+        public void updateInstall(String url) { Updater.download(ctx, url, MainActivity.this::sendUpdate); }
+
+        @JavascriptInterface
+        public boolean canInstall() { return Updater.canInstall(ctx); }
+
+        @JavascriptInterface
+        public void openInstallPermission() { Updater.openInstallPermission(ctx); }
 
         @JavascriptInterface
         public void test() {

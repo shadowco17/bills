@@ -41,4 +41,6 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "v1.${{ github.run_number }}" BillTrack.apk --title "Shadow Coin v1.${{ github.run_number }}" --notes "Install BillTrack.apk on your phone."
+        run: |
+          NOTES="$(git log -1 --pretty=%s)"
+          gh release create "v1.${{ github.run_number }}" BillTrack.apk --title "Shadow Coin v1.${{ github.run_number }}" --notes "$NOTES"
