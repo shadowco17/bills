@@ -187,6 +187,49 @@ form.add > * { min-width: 0; }
 .mini-left.neg { background: color-mix(in srgb, var(--bad) 16%, transparent); }
 
 .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 40; background: var(--teal); color: var(--teal-ink); padding: 8px 16px; border-radius: 99px; font-weight: 600; font-size: 13px; max-width: calc(100% - 32px); text-align: center; }
+.cover-card { margin-top: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, var(--surface)); display: grid; gap: 8px; font-size: 14px; }
+.cover-card .row { justify-content: flex-end; }
+.pv { display: grid; gap: 6px; font-size: 14px; }
+.pv > div { display: flex; justify-content: space-between; gap: 10px; }
+.pv .was { color: var(--muted); text-decoration: line-through; margin-right: 6px; }
+.plan-tbl { display: grid; gap: 4px; font-size: 13px; }
+.plan-tbl > div { display: flex; justify-content: space-between; color: var(--muted); }
+.plan-tbl > div b { color: var(--fg); font-weight: 600; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 8px; }
+.cal-head b { font-size: 15px; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal .dow { font-size: 11px; color: var(--muted); text-align: center; padding: 2px 0; }
+.cal button { aspect-ratio: 1 / 1.05; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 500 13px var(--f-body); padding: 4px 2px; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; min-width: 0; }
+.cal button.out { opacity: .35; }
+.cal button.today { border-color: var(--teal); }
+.cal button.sel { background: color-mix(in srgb, var(--teal) 18%, var(--surface)); border-color: var(--teal); }
+.cal button.pay { box-shadow: inset 0 -3px 0 var(--teal); }
+.cal .dots { display: flex; gap: 2px; flex-wrap: wrap; justify-content: center; }
+.cal .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--teal); }
+.cal .dots i.late { background: var(--bad); } .cal .dots i.soon { background: var(--warn); } .cal .dots i.done { background: var(--muted); opacity: .5; }
+.cal-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-top: 8px; }
+.cal-legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--c); vertical-align: middle; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.chart .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; background: var(--c); vertical-align: -1px; }
+.breakdown { display: grid; gap: 8px; margin-top: 12px; }
+.breakdown .bk { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; font-size: 13px; }
+.breakdown .bk .meter { grid-column: 1 / -1; }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.swatches button { width: 38px; height: 38px; border-radius: 50%; border: 2px solid transparent; background: var(--c); cursor: pointer; padding: 0; outline-offset: 3px; }
+.swatches button[aria-pressed="true"] { border-color: var(--fg); box-shadow: 0 0 0 3px var(--bg) inset; }
+.swatches label.custom { width: 38px; height: 38px; border-radius: 50%; border: 1px dashed var(--muted); display: grid; place-items: center; color: var(--muted); font-size: 18px; position: relative; overflow: hidden; cursor: pointer; }
+.swatches label.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; padding: 0; border: 0; }
+.icons { display: flex; flex-wrap: wrap; gap: 10px; }
+.icons button { width: 52px; height: 52px; border-radius: 14px; border: 2px solid var(--line); background: #040807; padding: 6px; cursor: pointer; }
+.icons button[aria-pressed="true"] { border-color: var(--fg); }
+.preview-bar { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 10px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--teal-deep); }
+.preview-bar span { flex: 1; font-size: 13px; }
+.steps-dots { display: flex; gap: 6px; justify-content: center; }
+.steps-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.steps-dots i.on { background: var(--teal); }
+.wn-list { display: grid; gap: 10px; margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.4; }
+.wn-list b { color: var(--teal); }
 .upd-banner { margin-top: 12px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--teal-deep); background: color-mix(in srgb, var(--teal) 10%, var(--surface)); font-size: 13px; }
 .upd-banner b { color: var(--teal); }
 .upd-banner .grow { flex: 1; min-width: 0; }
@@ -202,10 +245,10 @@ form.add > * { min-width: 0; }
   <header>
     <div class="brand">
       <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
-        <circle cx="18" cy="17" r="12" fill="#0f766e"/>
-        <circle cx="14" cy="15" r="12" fill="#2dd4bf"/>
-        <circle cx="14" cy="15" r="9.2" fill="none" stroke="#022c28" stroke-opacity=".3" stroke-width="1.2"/>
-        <path d="M17.5 11.2c-.7-1.2-2-1.9-3.6-1.9-2.1 0-3.6 1.1-3.6 2.7 0 3.6 7.4 2 7.4 5.7 0 1.6-1.6 2.8-3.8 2.8-1.7 0-3.1-.8-3.8-2.1M14 7.4v1.9M14 20.5v1.9" fill="none" stroke="#022c28" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="18" cy="17" r="12" style="fill:var(--teal-deep)"/>
+        <circle cx="14" cy="15" r="12" style="fill:var(--teal)"/>
+        <circle cx="14" cy="15" r="9.2" fill="none" style="stroke:var(--teal-ink)" stroke-opacity=".3" stroke-width="1.2"/>
+        <path d="M17.5 11.2c-.7-1.2-2-1.9-3.6-1.9-2.1 0-3.6 1.1-3.6 2.7 0 3.6 7.4 2 7.4 5.7 0 1.6-1.6 2.8-3.8 2.8-1.7 0-3.1-.8-3.8-2.1M14 7.4v1.9M14 20.5v1.9" fill="none" style="stroke:var(--teal-ink)" stroke-width="2.2" stroke-linecap="round"/>
       </svg>
       <h1>Shadow <span>Coin</span></h1>
       <span class="sample" id="sampleTag" hidden>Sample data</span>
@@ -237,6 +280,11 @@ form.add > * { min-width: 0; }
     <div class="math" id="math"></div>
   </div>
 
+  <div class="cover-card" id="coverCard" hidden role="status">
+    <div id="coverMsg"></div>
+    <div class="row"><button class="btn ghost sm" id="coverHide" type="button">Not now</button><button class="btn sm" id="coverOpen" type="button">Preview using savings</button></div>
+  </div>
+
   <nav role="tablist">
     <button role="tab" id="tab-overview" aria-selected="true" data-tab="overview">Overview</button>
     <button role="tab" id="tab-bills" aria-selected="false" data-tab="bills">Bills</button>
@@ -262,13 +310,32 @@ form.add > * { min-width: 0; }
     </div>
     <p class="note" id="cmpNote"></p>
     <div class="cmp" id="cmpList"></div>
+    <div id="paybackWrap" hidden>
+      <h2>Paying savings back</h2>
+      <div class="card" id="paybackBox"></div>
+    </div>
+    <h2>Spending trends</h2>
+    <div class="card chart" id="trendBox"></div>
     <p class="note" id="resetNote"></p>
   </section>
 
   <section id="bills" hidden>
     <div class="sec-head"><h2>Current bills</h2><button class="btn sm" id="addBill" type="button">+ Add bill</button></div>
+    <div class="seg" role="group" aria-label="Bills view">
+      <button type="button" id="bvList" aria-pressed="true">List</button>
+      <button type="button" id="bvCal" aria-pressed="false">Calendar</button>
+    </div>
+    <div id="calWrap" hidden>
+      <div class="cal-head"><button class="btn ghost sm" id="calPrev" type="button" aria-label="Previous month">‹</button><b id="calTitle"></b><button class="btn ghost sm" id="calNext" type="button" aria-label="Next month">›</button></div>
+      <div class="cal" id="calGrid"></div>
+      <div class="cal-legend"><span style="--c:var(--teal)">Due</span><span style="--c:var(--warn)">Due soon</span><span style="--c:var(--bad)">Late</span><span style="--c:var(--muted)">Paid</span><span style="--c:transparent;border-bottom:3px solid var(--teal)">Payday</span></div>
+      <h2 id="calDayTitle" style="margin-top:14px"></h2>
+      <div class="list" id="calDay"></div>
+    </div>
+    <div id="listWrap">
     <div class="summary" id="billSummary"></div>
     <div class="list" id="billList"></div>
+    </div>
     <p class="note">Tap the pencil to change a bill's amount, schedule or due date. For monthly bills you can type this month's real amount and the leftover adjusts.</p>
   </section>
 
@@ -351,8 +418,10 @@ form.add > * { min-width: 0; }
         </div>
         <div class="field" id="anchorField"><label for="payAnchor">A recent payday</label><input id="payAnchor" type="date"></div>
         <div class="field"><span class="lbl">Next payday</span><div class="num pos" id="nextPay" style="padding:10px 0">—</div></div>
-        <div class="field full"><label for="payAmt">Paycheck amount (for income history)</label><input id="payAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 1200"></div>
+        <div class="field full"><label for="payAmt">Paycheck amount (for income history and savings payback)</label><input id="payAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 1200"></div>
+        <div class="field full"><label for="savingsIn">Savings (optional, kept separate)</label><input id="savingsIn" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 500"></div>
       </div>
+      <p class="note">Savings don't count toward your balance. If you'd end up short before payday, Shadow Coin offers to cover it from savings and plans how to pay it back.</p>
     </div>
     <div class="group" id="remindWrap">
       <h2>Reminders</h2>
@@ -367,6 +436,33 @@ form.add > * { min-width: 0; }
     <div class="group">
       <h2>Bank link (SimpleFIN)</h2>
       <div id="bankBox" style="display:grid;gap:10px"></div>
+    </div>
+    <div class="group" id="lookGroup">
+      <h2>Look</h2>
+      <span class="lbl">Color theme</span>
+      <div class="swatches" id="themeSw"></div>
+      <div class="preview-bar" id="themeBar" hidden><span>Previewing this color</span><button class="btn ghost sm" id="themeCancel" type="button">Cancel</button><button class="btn sm" id="themeSave" type="button">Save</button></div>
+      <div id="iconWrap" hidden style="display:grid;gap:10px">
+        <span class="lbl">App icon</span>
+        <div class="icons" id="iconSw"></div>
+        <p class="note">Changing the icon can take a few seconds to show. If it disappears from your home screen, add it again from the app drawer.</p>
+      </div>
+    </div>
+    <div class="group" id="lockGroup" hidden>
+      <h2>Security</h2>
+      <div class="upd-row"><span>Lock with fingerprint or PIN</span><button class="check" id="lockBtn" type="button" aria-pressed="false" aria-label="Lock Shadow Coin with fingerprint or PIN"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+      <p class="note" id="lockNote">Asks for your fingerprint, face or phone PIN when you open Shadow Coin, or come back after 30 seconds away.</p>
+    </div>
+    <div class="group" id="backupGroup">
+      <h2>Backup</h2>
+      <p class="note">Your data lives only on this phone. Uninstalling or clearing the app wipes it, so keep a backup.</p>
+      <div class="row"><button class="btn" id="bkSave" type="button" style="flex:1">Back up now</button><button class="btn ghost" id="bkRestore" type="button">Restore</button></div>
+      <div class="upd-row" id="bkAutoRow"><span>Weekly automatic backup</span><button class="check" id="bkAuto" type="button" aria-pressed="true" aria-label="Weekly automatic backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+      <p class="note" id="bkNote"></p>
+      <div id="bkConfirm" hidden style="display:grid;gap:8px">
+        <p class="note" id="bkConfirmMsg" style="color:var(--fg)"></p>
+        <div class="row"><button class="btn ghost" id="bkNo" type="button" style="flex:1">Cancel</button><button class="btn danger" id="bkYes" type="button" style="flex:1">Restore</button></div>
+      </div>
     </div>
     <div class="group" id="updGroup" hidden>
       <h2>App updates</h2>
@@ -465,6 +561,40 @@ form.add > * { min-width: 0; }
       <button class="btn full" type="submit">Add station</button>
     </form>
     <p class="note">With a Sam's Club number the app pulls that club's posted price (the number is in the club's web address, like samsclub.com/club/4870). For any other station, type the pump price once and update it when it changes. Fill-ups then work out the gallons for you.</p>
+  </div>
+</div>
+
+<!-- Cover a shortfall from savings -->
+<div class="sheet" id="coverSheet" hidden role="dialog" aria-modal="true" aria-labelledby="coverTitle">
+  <div class="sheet-back" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="coverTitle">Use savings</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+    <div class="pv" id="coverPv"></div>
+    <div class="upd-row"><span>Pay my savings back from upcoming paychecks</span><button class="check" id="coverPlanBtn" type="button" aria-pressed="true" aria-label="Pay savings back from upcoming paychecks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+    <div id="coverPlan" style="display:grid;gap:8px"></div>
+    <p class="note" id="coverNote"></p>
+    <div class="row"><button class="btn ghost" type="button" data-close style="flex:1">Cancel</button><button class="btn" id="coverGo" type="button" style="flex:2">Use savings</button></div>
+  </div>
+</div>
+
+<!-- What's new -->
+<div class="sheet" id="wnSheet" hidden role="dialog" aria-modal="true" aria-labelledby="wnTitle">
+  <div class="sheet-back" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="wnTitle">What's new</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+    <ul class="wn-list" id="wnList"></ul>
+    <button class="btn" type="button" data-close>Got it</button>
+  </div>
+</div>
+
+<!-- First-run setup -->
+<div class="sheet" id="setupSheet" hidden role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+  <div class="sheet-back"></div>
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="setupTitle">Welcome</h2><button class="x" type="button" id="setupSkip" aria-label="Skip setup">×</button></div>
+    <div class="steps-dots" id="setupDots"></div>
+    <div id="setupBody" style="display:grid;gap:12px"></div>
+    <div class="row"><button class="btn ghost" id="setupBack" type="button" style="flex:1">Back</button><button class="btn" id="setupNext" type="button" style="flex:2">Next</button></div>
   </div>
 </div>
 
@@ -569,7 +699,7 @@ function blankState(keep) {
   return { sample: false, balance: 0, payFreq: keep?.payFreq || "biweekly", payAnchor: keep?.payAnchor || "", remindTime: keep?.remindTime || "09:00",
     groceryBudget: 0, gasBudget: 0, month: curMonth, bills: [], groceries: [], gas: [], plans: [], inbox: [],
     stations: keep?.stations || [], income: [], hist: {}, payAmt: keep?.payAmt || 0, gasStation: keep?.gasStation || "",
-    calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null, sfGuideDone: !!keep?.sfGuideDone };
+    calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null, sfGuideDone: !!keep?.sfGuideDone, notif: keep?.notif || { recent: [] } };
 }
 function sampleState() {
   const s = blankState();
@@ -1683,6 +1813,442 @@ syncReminders();
 if (freshMonth) toast("New month started");
 processNotifs();
 if (bankLinked() && Date.now() - (S.bank.lastSync || 0) > SYNC_EVERY) bankSync(false);
+</script>
+<script>
+/* =====================================================================
+   v2 features: themes, app icon, app lock, backups, savings cover +
+   payback plan, bill calendar, spending charts, catch-up reminders,
+   what's new, first-run setup.
+   ===================================================================== */
+const A = () => window.Android || null;
+const has = fn => !!(window.Android && window.Android[fn]);
+S.savings ??= 0; S.payback ??= null; S.autoBackup ??= true;
+
+/* ---------- color themes (live preview, save or cancel) ---------- */
+const THEMES = [["teal", "#2dd4bf"], ["purple", "#a78bfa"], ["blue", "#60a5fa"], ["pink", "#f472b6"], ["gold", "#fbbf24"], ["red", "#f87171"], ["green", "#4ade80"]];
+function applyTheme(c) {
+  const r = document.documentElement.style;
+  if (!c || c === "#2dd4bf") { ["--teal", "--teal-deep", "--teal-ink"].forEach(v => r.removeProperty(v)); return; }
+  r.setProperty("--teal", c);
+  r.setProperty("--teal-deep", `color-mix(in srgb, ${c} 52%, #000)`);
+  r.setProperty("--teal-ink", `color-mix(in srgb, ${c} 14%, #000)`);
+}
+let themePreview = null;
+function renderThemes() {
+  const cur = (themePreview ?? S.theme ?? "#2dd4bf").toLowerCase();
+  const preset = THEMES.some(([, c]) => c === cur);
+  $("themeSw").innerHTML = THEMES.map(([n, c]) => `<button type="button" style="--c:${c}" data-theme="${c}" aria-label="${n} theme" aria-pressed="${c === cur}"></button>`).join("") +
+    `<label class="custom" title="Pick any color" style="${preset ? "" : `background:${cur};border-style:solid;border-color:var(--fg)`}">${preset ? "+" : ""}<input type="color" id="themeCustom" value="${cur}" aria-label="Pick any color"></label>`;
+  $("themeBar").hidden = themePreview == null;
+}
+function previewTheme(c) { themePreview = c.toLowerCase(); applyTheme(themePreview); renderThemes(); }
+function endPreview(keep) {
+  if (themePreview == null) return;
+  if (keep) { S.theme = themePreview; save(); toast("Theme saved"); }
+  themePreview = null; applyTheme(S.theme); renderThemes();
+}
+$("themeSw").addEventListener("click", e => { const b = e.target.closest("[data-theme]"); if (b) previewTheme(b.dataset.theme); });
+$("themeSw").addEventListener("input", e => { if (e.target.id === "themeCustom") previewTheme(e.target.value); });
+$("themeSave").addEventListener("click", () => endPreview(true));
+$("themeCancel").addEventListener("click", () => endPreview(false));
+// closing Settings without saving drops the preview
+const _closeSheet = closeSheet;
+closeSheet = function (id) { if (id === "settingsSheet") endPreview(false); _closeSheet(id); };
+applyTheme(S.theme);
+
+/* ---------- app icon (Android) ---------- */
+const ICON_COLORS = { teal: ["#2dd4bf", "#0f766e", "#022c28"], purple: ["#a78bfa", "#6d28d9", "#1e1035"], blue: ["#60a5fa", "#1d4ed8", "#0b1a3a"], pink: ["#f472b6", "#be185d", "#3a0a22"], gold: ["#fbbf24", "#b45309", "#2e1b02"], red: ["#f87171", "#b91c1c", "#3a0a0a"], green: ["#4ade80", "#15803d", "#052e14"] };
+const coinSvg = ([m, d, i]) => `<svg viewBox="0 0 32 32"><circle cx="18" cy="17" r="12" fill="${d}"/><circle cx="14" cy="15" r="12" fill="${m}"/><path d="M17.5 11.2c-.7-1.2-2-1.9-3.6-1.9-2.1 0-3.6 1.1-3.6 2.7 0 3.6 7.4 2 7.4 5.7 0 1.6-1.6 2.8-3.8 2.8-1.7 0-3.1-.8-3.8-2.1M14 7.4v1.9M14 20.5v1.9" fill="none" stroke="${i}" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+function renderIcons() {
+  if (!has("setIcon")) return;
+  $("iconWrap").hidden = false;
+  let cur = "teal"; try { cur = A().getIcon(); } catch (e) {}
+  $("iconSw").innerHTML = Object.entries(ICON_COLORS).map(([n, c]) => `<button type="button" data-icon="${n}" aria-label="${n} icon" aria-pressed="${n === cur}">${coinSvg(c)}</button>`).join("");
+}
+$("iconSw").addEventListener("click", e => {
+  const b = e.target.closest("[data-icon]"); if (!b) return;
+  try { A().setIcon(b.dataset.icon); } catch (err) {}
+  [...$("iconSw").children].forEach(x => x.setAttribute("aria-pressed", x === b));
+  toast("App icon changed");
+});
+
+/* ---------- app lock ---------- */
+function renderLock() {
+  if (!has("setLock")) return;
+  $("lockGroup").hidden = false;
+  let on = false, avail = true;
+  try { on = A().lockOn(); avail = A().lockAvailable(); } catch (e) {}
+  $("lockBtn").setAttribute("aria-pressed", on);
+  $("lockNote").textContent = avail || on
+    ? "Asks for your fingerprint, face or phone PIN when you open Shadow Coin, or come back after 30 seconds away."
+    : "Set a screen lock (PIN, pattern or fingerprint) on your phone first, then turn this on.";
+}
+$("lockBtn").addEventListener("click", () => { try { A().setLock($("lockBtn").getAttribute("aria-pressed") !== "true"); } catch (e) {} });
+window.__lock = (on, msg) => { renderLock(); if (msg) toast(msg); };
+
+/* ---------- backup & restore ---------- */
+function backupJson() {
+  const data = JSON.parse(JSON.stringify(S));
+  delete data.bank;          // bank login isn't saved in backups; relink after restoring
+  delete data.notif;
+  return JSON.stringify({ app: "ShadowCoin", v: 1, at: new Date().toISOString(), data });
+}
+const bkName = () => `ShadowCoin-backup-${iso(today)}.json`;
+function renderBackup() {
+  $("bkAuto").setAttribute("aria-pressed", S.autoBackup !== false);
+  $("bkAutoRow").hidden = !has("backupAuto");
+  const parts = [];
+  if (S.lastBackup) parts.push(`Last backup ${short(new Date(S.lastBackup))}.`);
+  if (has("backupAuto") && S.autoBackup !== false) parts.push(S.lastAutoBackup ? `Auto-backup ${short(new Date(S.lastAutoBackup))} to ${S.lastAutoWhere || "Downloads/ShadowCoin"}.` : "Auto-backups go to Downloads/ShadowCoin once a week.");
+  parts.push("Backups don't include your bank link; link again after restoring.");
+  $("bkNote").textContent = parts.join(" ");
+}
+$("bkSave").addEventListener("click", () => {
+  const json = backupJson();
+  if (has("backupSave")) { A().backupSave(bkName(), json); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = bkName(); a.click();
+  S.lastBackup = Date.now(); save(); renderBackup();
+});
+window.__backup = (ok, msg) => { if (ok) { S.lastBackup = Date.now(); save(); renderBackup(); } toast(msg); };
+$("bkAuto").addEventListener("click", () => { S.autoBackup = S.autoBackup === false; save(); renderBackup(); autoBackup(true); });
+let restoreData = null;
+function askRestore(text) {
+  let o = null;
+  try { o = JSON.parse(text); } catch (e) {}
+  const d = o && o.app === "ShadowCoin" ? o.data : o;
+  if (!d || !Array.isArray(d.bills)) { toast("That file isn't a Shadow Coin backup"); return; }
+  restoreData = d;
+  const when = o.at ? new Date(o.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "an unknown date";
+  $("bkConfirmMsg").textContent = `Restore the backup from ${when}? It has ${d.bills.length} bill${d.bills.length === 1 ? "" : "s"} and replaces everything in the app now (your bank link stays).`;
+  $("bkConfirm").hidden = false;
+}
+$("bkRestore").addEventListener("click", () => {
+  if (has("restorePick")) { A().restorePick(); return; }
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".json,application/json";
+  inp.onchange = () => inp.files[0] && inp.files[0].text().then(askRestore); inp.click();
+});
+window.__restore = text => { if (text == null) return; askRestore(text); };
+$("bkNo").addEventListener("click", () => { restoreData = null; $("bkConfirm").hidden = true; });
+$("bkYes").addEventListener("click", () => {
+  if (!restoreData) return;
+  const keepBank = S.bank, keepTheme = S.theme;
+  S = Object.assign(restoreData, { bank: keepBank, theme: restoreData.theme ?? keepTheme, setupDone: true, seenVer: S.seenVer });
+  save();
+  toast("Backup restored");
+  setTimeout(() => location.reload(), 600);
+});
+function autoBackup(force) {
+  if (!has("backupAuto") || S.autoBackup === false || S.sample) return;
+  if (!force && Date.now() - (S.lastAutoBackup || 0) < 7 * DAY) return;
+  const where = A().backupAuto("ShadowCoin-auto-backup.json", backupJson());
+  if (where) { S.lastAutoBackup = Date.now(); S.lastAutoWhere = where; save(); }
+  renderBackup();
+}
+
+/* ---------- savings: cover a shortfall, then pay savings back ---------- */
+function paybackReserved() {
+  if (!S.payback) return 0;
+  return S.payback.items.filter(x => !x.done && parse(x.date) <= today).reduce((a, x) => a + x.amt, 0);
+}
+const _money = money;
+money = function () {
+  const M = _money();
+  M.payback = paybackReserved();
+  M.left -= M.payback;
+  return M;
+};
+// paydays after the next one, with each pay period's spare money (paycheck minus bills, budgets and planned buys)
+function payPeriods(n) {
+  const out = [];
+  let d = nextPayday(); if (!d) return out;
+  const pays = [d];
+  for (let i = 1; i <= 400 && pays.length < n + 1; i++) { const x = addDays(d, i); if (isPayday(x)) pays.push(x); }
+  const daily = (S.groceryBudget + S.gasBudget) * 12 / 365;
+  for (let i = 0; i < pays.length - 1; i++) {
+    const from = pays[i], to = addDays(pays[i + 1], -1), days = Math.round((pays[i + 1] - from) / DAY);
+    let bills = 0;
+    S.bills.forEach(b => occsBetween(b, from, to).forEach(o => { if (!isPaidK(b, o.k)) bills += itemFor(b, o.k, o.d).amt; }));
+    let plans = 0;
+    S.plans.forEach(p => { if (p.mode === "save" && p.due && parse(p.due) >= from) plans += planInfo(p).chunk; });
+    out.push({ date: from, spare: Math.floor((S.payAmt - bills - daily * days - plans) * 100) / 100 });
+  }
+  return out;
+}
+// quickest payback that never leaves a pay period below zero
+function buildPayback(amount) {
+  const items = [];
+  let left = Math.round(amount * 100) / 100;
+  if (S.payAmt > 0) {
+    for (const p of payPeriods(26)) {
+      if (left <= 0.004) break;
+      const put = Math.min(left, Math.max(0, p.spare));
+      if (put >= 0.01) { items.push({ date: iso(p.date), amt: Math.round(put * 100) / 100, done: false }); left = Math.round((left - put) * 100) / 100; }
+    }
+    return { items, left, smart: true };
+  }
+  // no paycheck amount: split evenly over the next 4 paydays
+  const per = Math.ceil(amount / 4 * 100) / 100;
+  let d = nextPayday();
+  for (let i = 0; i < 4 && d && left > 0.004; i++) {
+    const put = Math.min(per, left);
+    items.push({ date: iso(d), amt: put, done: false }); left = Math.round((left - put) * 100) / 100;
+    for (let j = 1; j < 40; j++) { const x = addDays(d, j); if (isPayday(x)) { d = x; break; } }
+  }
+  return { items, left, smart: false };
+}
+let coverPlanOn = true;
+function shortfall() { const M = money(); return M.left < -0.004 ? Math.round(-M.left * 100) / 100 : 0; }
+function renderCover() {
+  const short_ = shortfall(), sav = S.savings || 0;
+  const show = short_ > 0 && sav > 0.004 && S.coverHidden !== iso(today);
+  $("coverCard").hidden = !show;
+  if (show) {
+    const use = Math.min(short_, sav);
+    $("coverMsg").innerHTML = `You're <b class="num" style="color:var(--bad)">${fmt(short_)}</b> short before payday. You have <b class="num">${fmt(sav)}</b> in savings${use < short_ ? `, enough to cover ${fmt(use)}` : ""}.`;
+  }
+}
+function openCover() {
+  const short_ = shortfall(), sav = S.savings || 0, use = Math.min(short_, sav);
+  if (!use) return;
+  const M = money();
+  $("coverPv").innerHTML = `
+    <div><span>Left over until payday</span><span class="num"><span class="was">${fmt(M.left)}</span><b class="${M.left + use >= -0.004 ? "pos" : "neg"}">${fmt(M.left + use)}</b></span></div>
+    <div><span>Savings</span><span class="num"><span class="was">${fmt(sav)}</span><b>${fmt(sav - use)}</b></span></div>
+    <div><span>Move to checking</span><span class="num"><b>${fmt(use)}</b></span></div>`;
+  $("coverPlanBtn").setAttribute("aria-pressed", coverPlanOn);
+  const P = buildPayback(use);
+  $("coverPlan").innerHTML = !coverPlanOn ? "" : P.items.length ? `
+    <div class="plan-tbl">${P.items.map(x => `<div><span>Payday ${short(parse(x.date))}</span><b class="num">${fmt(x.amt)}</b></div>`).join("")}</div>
+    <p class="note">${P.left > 0.004 ? `That covers ${fmt(use - P.left)} in the next year; the last ${fmt(P.left)} needs extra income.` : `Paid back by ${short(parse(P.items[P.items.length - 1].date))}${P.smart ? ", the fastest way that keeps every pay period above $0." : "."}`}${P.smart ? "" : " Add your paycheck amount in Settings for a plan that fits around your bills."}</p>`
+    : `<p class="note">Your upcoming paychecks are fully used by bills and budgets, so there's no room to pay it back yet. You can still use savings.</p>`;
+  $("coverNote").textContent = `Move ${fmt(use)} from savings into checking in your bank app. Shadow Coin adds it to your balance now${bankLinked() ? " and your next bank sync confirms it" : ""}.`;
+  $("coverGo").textContent = `Use ${fmt(use)} from savings`;
+  openSheet("coverSheet");
+}
+$("coverOpen").addEventListener("click", openCover);
+$("coverHide").addEventListener("click", () => { S.coverHidden = iso(today); save(); renderCover(); });
+$("coverPlanBtn").addEventListener("click", () => { coverPlanOn = !coverPlanOn; openCover(); });
+$("coverGo").addEventListener("click", () => {
+  const use = Math.min(shortfall(), S.savings || 0); if (!use) return;
+  S.savings = Math.round((S.savings - use) * 100) / 100;
+  S.balance = Math.round((S.balance + use) * 100) / 100;
+  if (coverPlanOn) {
+    const P = buildPayback(use), old = S.payback && S.payback.items.filter(x => !x.done) || [];
+    S.payback = { total: use + old.reduce((a, x) => a + x.amt, 0), started: iso(today), items: [...old, ...P.items].sort((a, b) => a.date < b.date ? -1 : 1) };
+  }
+  closeSheet("coverSheet");
+  commit(`Used ${fmt(use)} from savings`);
+});
+function renderPayback() {
+  const P = S.payback, open = P && P.items.filter(x => !x.done);
+  $("paybackWrap").hidden = !(open && open.length);
+  if (!open || !open.length) { if (P) S.payback = null; return; }
+  const due = open.filter(x => parse(x.date) <= today), later = open.filter(x => parse(x.date) > today);
+  const leftTotal = open.reduce((a, x) => a + x.amt, 0);
+  $("paybackBox").innerHTML = `
+    <div class="split"><span>Still to pay back</span><span class="num">${fmt(leftTotal)}</span></div>
+    ${due.map(x => `<div class="item"><span></span><div><div class="name">Put ${fmt(x.amt)} back in savings<span class="chip warn">Set aside</span></div><div class="meta">From your ${short(parse(x.date))} paycheck. It's held out of your leftover until you move it.</div></div><span></span><div class="acts"><button class="btn sm" type="button" data-pbdone="${x.date}">I moved it</button></div></div>`).join("")}
+    ${later.length ? `<div class="plan-tbl">${later.map(x => `<div><span>Payday ${short(parse(x.date))}</span><b class="num">${fmt(x.amt)}</b></div>`).join("")}</div>` : ""}
+    <button class="btn ghost sm" type="button" id="pbCancel" style="justify-self:start">Stop payback plan</button>`;
+}
+$("paybackBox").addEventListener("click", e => {
+  const d = e.target.closest("[data-pbdone]");
+  if (d) {
+    const x = S.payback.items.find(i => i.date === d.dataset.pbdone && !i.done); if (!x) return;
+    x.done = true; S.savings = Math.round((S.savings + x.amt) * 100) / 100; S.balance = Math.round((S.balance - x.amt) * 100) / 100;
+    commit(`${fmt(x.amt)} back in savings`); return;
+  }
+  if (e.target.id === "pbCancel") {
+    if (e.target.dataset.armed) { S.payback = null; commit("Payback plan stopped"); return; }
+    e.target.dataset.armed = "1"; e.target.textContent = "Tap again to stop";
+    setTimeout(() => { if (e.target.isConnected) { delete e.target.dataset.armed; e.target.textContent = "Stop payback plan"; } }, 3000);
+  }
+});
+$("savingsIn").addEventListener("input", e => { S.savings = num(e.target.value); save(); renderSummary(); });
+
+/* ---------- bill calendar ---------- */
+let calMonth = curMonth, calSel = iso(today), billView = "list";
+function setBillView(v) {
+  billView = v;
+  $("bvList").setAttribute("aria-pressed", v === "list"); $("bvCal").setAttribute("aria-pressed", v === "cal");
+  $("listWrap").hidden = v !== "list"; $("calWrap").hidden = v !== "cal";
+  if (v === "cal") renderCal();
+}
+$("bvList").addEventListener("click", () => setBillView("list"));
+$("bvCal").addEventListener("click", () => setBillView("cal"));
+$("calPrev").addEventListener("click", () => { calMonth = prevMonth(calMonth); renderCal(); });
+$("calNext").addEventListener("click", () => { calMonth = prevMonth(calMonth, -1); renderCal(); });
+$("calGrid").addEventListener("click", e => { const b = e.target.closest("[data-day]"); if (b) { calSel = b.dataset.day; renderCal(); } });
+function calItems(from, to) {
+  const out = {};
+  S.bills.forEach(b => occsBetween(b, from, to).forEach(o => (out[iso(o.d)] ||= []).push(itemFor(b, o.k, o.d))));
+  return out;
+}
+function renderCal() {
+  if (billView !== "cal") return;
+  const [ms, me] = monthBounds(calMonth);
+  const start = addDays(ms, -ms.getDay()), end = addDays(me, 6 - me.getDay());
+  const items = calItems(start, end);
+  $("calTitle").textContent = ms.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  let html = ["S", "M", "T", "W", "T", "F", "S"].map(d => `<div class="dow">${d}</div>`).join("");
+  for (let d = new Date(start); d <= end; d = addDays(d, 1)) {
+    const k = iso(d), list = items[k] || [];
+    const dots = list.slice(0, 4).map(it => { const days = Math.round((it.due - today) / DAY); return `<i class="${it.paid ? "done" : days < 0 ? "late" : days <= 3 ? "soon" : ""}"></i>`; }).join("");
+    const cls = [d < ms || d > me ? "out" : "", k === iso(today) ? "today" : "", k === calSel ? "sel" : "", isPayday(d) ? "pay" : ""].join(" ");
+    html += `<button type="button" class="${cls}" data-day="${k}" aria-label="${d.toLocaleDateString("en-US", { month: "long", day: "numeric" })}${list.length ? ", " + list.length + " bill" + (list.length > 1 ? "s" : "") : ""}${isPayday(d) ? ", payday" : ""}">${d.getDate()}<span class="dots">${dots}</span></button>`;
+  }
+  $("calGrid").innerHTML = html;
+  const sd = parse(calSel), sel = calItems(sd, sd)[calSel] || [];
+  $("calDayTitle").textContent = sd.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }) + (isPayday(sd) ? " · Payday" : "");
+  $("calDay").innerHTML = sel.length ? sel.map(it => billRow(it, false)).join("") : `<div class="empty">${isPayday(sd) ? "Payday. No bills due this day." : "No bills due this day."}</div>`;
+}
+
+/* ---------- spending charts ---------- */
+function renderTrends() {
+  const months = [5, 4, 3, 2, 1, 0].map(n => prevMonth(curMonth, n));
+  const cats = [["bills", "Bills", "var(--teal)"], ["groc", "Groceries", "#a78bfa"], ["gas", "Gas", "#fbbf24"]];
+  const rows = months.map(m => ({ m, v: cats.map(([c]) => catTotal(c, m, 0)), inc: catTotal("inc", m, 0) }));
+  const max = Math.max(1, ...rows.map(r => Math.max(r.v.reduce((a, b) => a + b, 0), r.inc)));
+  const W = 340, H = 170, pad = 22, bw = 30, gap = (W - pad * 2 - bw * 6) / 5, y = v => H - 22 - v / max * (H - 40);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending and income, last 6 months">`;
+  [0.5, 1].forEach(f => { const yy = y(max * f); svg += `<line x1="${pad}" x2="${W - pad}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-dasharray="3 4"/><text x="${pad}" y="${yy - 3}" fill="var(--muted)" font-size="9">${fmt(max * f).replace(/\.\d\d$/, "")}</text>`; });
+  const incPts = [];
+  rows.forEach((r, i) => {
+    const x = pad + i * (bw + gap); let base = H - 22;
+    r.v.forEach((v, j) => { const h = v / max * (H - 40); if (h > 0.5) svg += `<rect x="${x}" y="${base - h}" width="${bw}" height="${h}" rx="3" style="fill:${cats[j][2]}"><title>${cats[j][1]} ${mName(r.m)}: ${fmt(v)}</title></rect>`; base -= h; });
+    svg += `<text x="${x + bw / 2}" y="${H - 7}" text-anchor="middle" fill="${r.m === curMonth ? "var(--fg)" : "var(--muted)"}" font-size="10">${mName(r.m).slice(0, 3)}</text>`;
+    incPts.push(`${x + bw / 2},${y(r.inc)}`);
+  });
+  if (rows.some(r => r.inc > 0)) svg += `<polyline points="${incPts.join(" ")}" fill="none" stroke="var(--fg)" stroke-width="2" stroke-dasharray="4 3"/>` + incPts.map(p => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3" fill="var(--fg)"/>`).join("");
+  svg += `</svg>`;
+  const now = rows[5], tot = now.v.reduce((a, b) => a + b, 0) || 1;
+  $("trendBox").innerHTML = svg +
+    `<div class="legend">${cats.map(([, l, c]) => `<span style="--c:${c}">${l}</span>`).join("")}<span style="--c:var(--fg)">Income</span></div>
+    <div class="breakdown"><span class="lbl">Where ${mName(curMonth).split(" ")[0]}'s money went</span>${cats.map(([, l, c], j) => `<div class="bk"><span>${l}</span><span class="num">${fmt(now.v[j])} · ${Math.round(now.v[j] / tot * 100)}%</span><div class="meter"><i style="width:${now.v[j] / tot * 100}%;background:${c}"></i></div></div>`).join("")}
+    ${now.inc ? `<div class="split"><span>Income vs spending</span><span class="num ${now.inc - tot >= 0 ? "pos" : "neg"}">${now.inc - tot >= 0 ? "+" : "−"}${fmt(Math.abs(now.inc - tot))}</span></div>` : ""}</div>`;
+}
+
+/* ---------- catch-up reminder: a bill added inside its reminder window still gets one ---------- */
+let billSnap = null;
+const nextUnpaid = b => occsBetween(b, addDays(today, -60), addDays(today, 30)).find(o => !isPaidK(b, o.k) && o.d >= today);
+$("billForm").addEventListener("submit", () => {
+  const b = editId && S.bills.find(x => x.id === editId), n = b && nextUnpaid(b);
+  billSnap = { isNew: !editId, count: S.bills.length, prev: n ? iso(n.d) : "" };
+}, true);
+$("billForm").addEventListener("submit", () => {
+  if (!billSnap || !has("notifyNow")) return;
+  const b = billSnap.isNew ? (S.bills.length > billSnap.count ? S.bills[S.bills.length - 1] : null) : S.bills.find(x => x.id === editId);
+  const snap = billSnap; billSnap = null;
+  if (!b) return;
+  const o = nextUnpaid(b); if (!o) return;
+  if (!snap.isNew && iso(o.d) === snap.prev) return;   // edit didn't move the due date
+  const days = Math.round((o.d - today) / DAY); if (days > 7) return;
+  const [hh, mm] = (S.remindTime || "09:00").split(":").map(Number);
+  const sevenBefore = addDays(o.d, -7); sevenBefore.setHours(hh, mm, 0, 0);
+  if (sevenBefore.getTime() > Date.now()) return;       // the normal 7-day reminder will still fire
+  const amt = itemFor(b, o.k, o.d).amt;
+  const title = days === 0 ? `${b.name} is due today` : days === 1 ? `${b.name} is due tomorrow` : `${b.name} due in ${days} days`;
+  try { A().notifyNow(title, `${fmt(amt)} due ${short(o.d)}. Sent now because this bill was added after its 7-day reminder.`); } catch (e) {}
+});
+
+/* ---------- what's new (shown once after updating) ---------- */
+const WHATS_NEW = [
+  ["Updates itself", "Shadow Coin checks for new versions and installs them for you. No Orion needed."],
+  ["Backups", "Back up and restore in Settings, plus a weekly automatic backup to Downloads/ShadowCoin."],
+  ["Savings", "Add your savings in Settings. If you'd be short before payday, cover it from savings and get a payback plan that never puts you under."],
+  ["Bill calendar", "Bills tab → Calendar shows due dates and paydays by month."],
+  ["Spending trends", "A 6-month chart of bills, groceries, gas and income on the Overview."],
+  ["Your colors", "Pick a theme color (with preview) and an app icon color in Settings → Look."],
+  ["App lock", "Lock Shadow Coin with your fingerprint or PIN in Settings → Security."],
+  ["Catch-up reminders", "Add a bill inside its 7-day window and you still get a reminder."],
+  ["Faster app", "A smaller, optimized build."]
+];
+function appVer() { try { return A() && A().appVersion ? A().appVersion() : "web"; } catch (e) { return "web"; } }
+function maybeWhatsNew() {
+  const v = appVer();
+  if (S.seenVer === v) return;
+  const isUpdate = !S.sample || S.seenVer;     // existing users, not brand-new installs
+  S.seenVer = v; save();
+  if (!isUpdate) return;
+  $("wnTitle").textContent = "What's new" + (v !== "web" ? " in v" + v : "");
+  $("wnList").innerHTML = WHATS_NEW.map(([t, d]) => `<li><b>${t}.</b> ${d}</li>`).join("");
+  openSheet("wnSheet");
+}
+
+/* ---------- first-run setup ---------- */
+let stepI = 0;
+const STEPS = [
+  { t: "Welcome to Shadow Coin", h: () => `<p>Shadow Coin shows what's <b>left over until payday</b> after your bills and budgets.</p><p class="note">Set it up in about a minute, or look around with sample data first.</p><button class="btn ghost" type="button" id="suSample">Look around with sample data</button>` },
+  { t: "Your money", h: () => `<div class="field"><label for="suBal">Balance in your checking account now</label><div class="sign-wrap"><button class="sign-btn ${S.balance < 0 ? "on" : ""}" type="button" id="suSign" aria-label="Switch between positive and negative">±</button><input id="suBal" type="number" inputmode="decimal" step="0.01" value="${S.balance || ""}" placeholder="e.g. 640.25"></div></div>
+      <div class="field"><label for="suSav">Savings (optional, kept separate)</label><input id="suSav" type="number" inputmode="decimal" step="0.01" min="0" value="${S.savings || ""}" placeholder="0"></div>` },
+  { t: "Your paycheck", h: () => `<div class="field"><label for="suFreq">I get paid</label><select id="suFreq"><option value="weekly">Every week</option><option value="biweekly">Every 2 weeks</option><option value="semimonthly">1st &amp; 15th</option><option value="monthly">Once a month</option></select></div>
+      <div class="field" id="suAnchorF"><label for="suAnchor">A recent payday</label><input id="suAnchor" type="date" value="${S.payAnchor || ""}"></div>
+      <div class="field"><label for="suPay">Paycheck amount (optional)</label><input id="suPay" type="number" inputmode="decimal" step="0.01" min="0" value="${S.payAmt || ""}" placeholder="e.g. 1200"></div>` },
+  { t: "Your first bill", h: () => `<p class="note">Add one now, or skip and add them from the Bills tab.</p>
+      <div class="field"><label for="suBName">Bill name</label><input id="suBName" placeholder="e.g. Rent"></div>
+      <div class="grid2"><div class="field"><label for="suBAmt">Amount</label><input id="suBAmt" type="number" inputmode="decimal" step="0.01" min="0"></div>
+      <div class="field"><label for="suBDate">Next due date</label><input id="suBDate" type="date" value="${iso(today)}"></div></div>
+      <div class="field"><label for="suBRep">Repeats</label><select id="suBRep"><option value="monthly">Every month</option><option value="biweekly">Every 2 weeks</option><option value="weekly">Every week</option><option value="once">One time</option></select></div>` },
+  { t: "You're set", h: () => `<p>Here's what to try next:</p><ul class="wn-list"><li><b>Bills tab:</b> add the rest of your bills.</li><li><b>Spending:</b> set grocery and gas budgets.</li><li><b>Settings:</b> turn on Chime alerts or link your bank, pick your colors, and back up.</li></ul>` }
+];
+function renderSetup() {
+  const st = STEPS[stepI];
+  $("setupTitle").textContent = st.t;
+  $("setupBody").innerHTML = st.h();
+  $("setupDots").innerHTML = STEPS.map((_, i) => `<i class="${i === stepI ? "on" : ""}"></i>`).join("");
+  $("setupBack").style.visibility = stepI ? "visible" : "hidden";
+  $("setupNext").textContent = stepI === 0 ? "Set up my money" : stepI === STEPS.length - 1 ? "Start" : stepI === 3 ? "Save and continue" : "Next";
+  if (stepI === 2) { $("suFreq").value = S.payFreq || "biweekly"; const f = () => $("suAnchorF").hidden = $("suFreq").value === "semimonthly"; f(); $("suFreq").addEventListener("change", f); }
+  if (stepI === 1) $("suSign").addEventListener("click", e => { const i = $("suBal"); i.value = num(-num(i.value)) || ""; e.currentTarget.classList.toggle("on", num(i.value) < 0); });
+  if (stepI === 0) $("suSample").addEventListener("click", () => { S.setupDone = true; save(); closeSheet("setupSheet"); toast("Sample data loaded. Clear it in Settings when you're ready."); });
+}
+function setupSave() {
+  if (stepI === 1) { S.balance = num($("suBal").value); S.savings = num($("suSav").value); }
+  if (stepI === 2) {
+    S.payFreq = $("suFreq").value; S.payAmt = num($("suPay").value);
+    if ($("suAnchor").value) S.payAnchor = $("suAnchor").value;
+    if (S.payFreq !== "semimonthly" && !S.payAnchor) { toast("Pick a recent payday"); return false; }
+  }
+  if (stepI === 3) {
+    const name = $("suBName").value.trim(), amt = num($("suBAmt").value), d = parse($("suBDate").value);
+    if (name || amt) {
+      if (!name || !amt || !d) { toast("Fill in the name, amount and date, or leave all blank to skip"); return false; }
+      S.bills.push(makeBill({ name, amount: amt, repeat: $("suBRep").value, date: d }));
+    }
+  }
+  return true;
+}
+$("setupNext").addEventListener("click", () => {
+  if (stepI === 0) { const keep = S; S = blankState(keep); S.seenVer = keep.seenVer; S.theme = keep.theme; S.savings = 0; }
+  else if (!setupSave()) return;
+  if (stepI === STEPS.length - 1) { S.setupDone = true; closeSheet("setupSheet"); commit("All set"); return; }
+  stepI++; save(); render(); renderSetup();
+});
+$("setupBack").addEventListener("click", () => { if (stepI > 0) { stepI--; renderSetup(); } });
+$("setupSkip").addEventListener("click", () => { S.setupDone = true; save(); closeSheet("setupSheet"); render(); });
+
+/* ---------- hook the new pieces into the app's render ---------- */
+const _renderSummary = renderSummary;
+renderSummary = function () {
+  _renderSummary();
+  const M = money();
+  if (M.payback) $("math").insertAdjacentHTML("beforeend", `<div><span>Paying savings back</span><span class="num">−${fmt(M.payback)}</span></div>`);
+  if (S.savings > 0.004) $("math").insertAdjacentHTML("beforeend", `<div class="sub"><span>Savings (kept separate)</span><span class="num" style="color:var(--muted)">${fmt(S.savings)}</span></div>`);
+  renderCover();
+};
+const _render = render;
+render = function () {
+  _render();
+  if (document.activeElement !== $("savingsIn")) $("savingsIn").value = S.savings || "";
+  renderPayback(); renderTrends(); renderCal(); renderThemes(); renderIcons(); renderLock(); renderBackup();
+};
+
+render();
+syncReminders();
+if (!S.setupDone && S.sample) { renderSetup(); openSheet("setupSheet"); S.seenVer = appVer(); }
+else { S.setupDone = true; maybeWhatsNew(); }
+setTimeout(() => autoBackup(false), 4000);
 </script>
 
 </body>
