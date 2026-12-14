@@ -22,9 +22,12 @@ public class InstallReceiver extends BroadcastReceiver {
             }
         } else if (status != PackageInstaller.STATUS_SUCCESS) {
             String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-            lastMessage = status == PackageInstaller.STATUS_FAILURE_ABORTED
-                    ? "Update cancelled."
-                    : "Update didn't install" + (msg == null ? "." : ": " + msg);
+            if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+                Updater.decline(ctx, Updater.installingCode(ctx));   // "no": ask again with the next version
+                lastMessage = "Update cancelled. Shadow Coin will ask again when the next version is out.";
+            } else {
+                lastMessage = "Update didn't install" + (msg == null ? "." : ": " + msg);
+            }
         }
         // On success Android restarts the app with the new version.
     }

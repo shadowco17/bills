@@ -52,6 +52,8 @@ public class MainActivity extends Activity {
     private String pendingShare = null;
     private volatile boolean wantToken = false;
     private long lastClipStamp = -1;
+    static final String EXTRA_INSTALL = "installUpdate";
+    private int pendingInstall = 0;
     private static final int REQ_KEYGUARD = 41, REQ_BACKUP = 42, REQ_RESTORE = 43, REQ_IMAGE = 44;
     private FrameLayout root;
     private View lockView;
@@ -76,12 +78,15 @@ public class MainActivity extends Activity {
                 pageReady = true;
                 runQuick();
                 runShare();
+                runInstall();
             }
         });
         pendingQuick = getIntent().getStringExtra(QuickWidget.EXTRA);
         pendingShare = sharedText(getIntent());
         web.addJavascriptInterface(new Bridge(getApplicationContext()), "Android");
-        Updater.cleanup(getApplicationContext()); // delete any leftover update APK
+        Updater.cleanup(getApplicationContext()); // delete update APKs that are already installed
+        Updater.schedule(getApplicationContext()); // background update checks
+        pendingInstall = getIntent().getIntExtra(EXTRA_INSTALL, 0);
         root = new FrameLayout(this);
         root.addView(web);
         lockView = buildLockView();
@@ -106,6 +111,8 @@ public class MainActivity extends Activity {
         if (q != null) { pendingQuick = q; runQuick(); }
         String sh = sharedText(intent);
         if (sh != null) { pendingShare = sh; runShare(); }
+        int up = intent.getIntExtra(EXTRA_INSTALL, 0);
+        if (up > 0) { pendingInstall = up; runInstall(); }
     }
 
     /** Widget quick-add: open Spending at the grocery or gas entry once the page is loaded. */
@@ -114,6 +121,19 @@ public class MainActivity extends Activity {
         String kind = "gas".equals(pendingQuick) ? "gas" : "groc";
         pendingQuick = null;
         web.evaluateJavascript("window.__quick && window.__quick('" + kind + "')", null);
+    }
+
+    /** Install button on the "update ready" notification: install the downloaded version from here. */
+    private void runInstall() {
+        if (pendingInstall == 0 || !pageReady || locked) return;
+        final int code = pendingInstall; pendingInstall = 0;
+        final Context ctx = getApplicationContext();
+        if (!Updater.ready(ctx, code)) { web.evaluateJavascript("window.__updInstallNow && window.__updInstallNow()", null); return; }
+        if (!Updater.canInstall(ctx)) { web.evaluateJavascript("window.__updInstallNow && window.__updInstallNow()", null); return; }
+        new Thread(() -> {
+            try { Updater.installFile(ctx, Updater.apkFor(ctx, code), code); sendUpdate(updEvent("installing", "")); }
+            catch (Exception e) { sendUpdate(updEvent("error", "Couldn't start the install. Try Settings > App updates.")); }
+        }).start();
     }
 
     /** Text shared to Shadow Coin from another app (e.g. a SimpleFIN setup token). */
@@ -184,6 +204,16 @@ public class MainActivity extends Activity {
         return o;
     }
 
+    /** Back button: let the page close an open screen or return to Overview first. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (locked || web == null || !pageReady) { super.onBackPressed(); return; }
+        web.evaluateJavascript("window.__back ? window.__back() : false", v -> {
+            if (!"true".equals(v)) MainActivity.super.onBackPressed();
+        });
+    }
+
     @Override
     protected void onStop() {
         super.onStop();
@@ -235,7 +265,7 @@ public class MainActivity extends Activity {
     }
 
     private void unlockPrompt() {
-        authenticate("Unlock Shadow Coin", () -> { locked = false; lockView.setVisibility(View.GONE); }, null);
+        authenticate("Unlock Shadow Coin", () -> { locked = false; lockView.setVisibility(View.GONE); runInstall(); }, null);
     }
 
     /** Fingerprint/face with the phone PIN as backup. Runs ok on success, fail on cancel/error. */
@@ -443,7 +473,17 @@ public class MainActivity extends Activity {
         public void updateCheck() { Updater.check(ctx, MainActivity.this::sendUpdate); }
 
         @JavascriptInterface
-        public void updateInstall(String url) { Updater.download(ctx, url, MainActivity.this::sendUpdate); }
+        public void updateInstall(String url, int code) { Updater.download(ctx, url, code, MainActivity.this::sendUpdate); }
+
+        /** "Later" / "Not now": don't ask about this version again; ask with the next one (at most weekly). */
+        @JavascriptInterface
+        public void updateDecline(int code) { Updater.decline(ctx, code); }
+
+        @JavascriptInterface
+        public boolean updateMayAsk(int code) { return Updater.mayAsk(ctx, code); }
+
+        @JavascriptInterface
+        public void setAutoUpdate(boolean on) { Updater.setAuto(ctx, on); }
 
         @JavascriptInterface
         public boolean canInstall() { return Updater.canInstall(ctx); }

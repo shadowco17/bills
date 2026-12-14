@@ -478,7 +478,7 @@ form.add > * { min-width: 0; }
       <h2>App updates</h2>
       <div class="upd-row"><span>Installed version</span><b class="num" id="updCur">—</b></div>
       <div class="upd-row"><span>Check for updates automatically</span><button class="check" id="updAuto" type="button" aria-pressed="true" aria-label="Check for updates automatically"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
-      <p class="note" id="updStatus">Shadow Coin checks GitHub for new versions when you open it.</p>
+      <p class="note" id="updStatus">Shadow Coin checks for new versions about twice a day, downloads them in the background, and lets you know when one is ready to install.</p>
       <div class="upd-bar" id="updBarWrap" hidden><i id="updBar"></i></div>
       <div class="upd-notes" id="updNotes" hidden></div>
       <button class="btn ghost" id="updCheck" type="button">Check for updates</button>
@@ -1718,6 +1718,7 @@ $("planForm").addEventListener("submit", e => {
 /* ---------- self-update (Android app only) ---------- */
 const UPD = { info: null, busy: false, waitingPerm: false };
 const canUpdate = () => !!(window.Android && window.Android.updateCheck);
+const has2 = fn => !!(window.Android && window.Android[fn]);
 function updSet(msg) { $("updStatus").textContent = msg; }
 function updUI() {
   const i = UPD.info, newer = !!(i && i.newer);
@@ -1727,7 +1728,8 @@ function updUI() {
   $("updCheck").disabled = false;
   $("updNotes").hidden = !newer || !i.notes;
   if (newer && i.notes) $("updNotes").textContent = "What's new: " + i.notes;
-  const dismissed = newer && S.updSkip === i.latest;
+  let dismissed = newer && S.updSkip === i.latest;
+  if (newer && has2("updateMayAsk")) { try { dismissed = !window.Android.updateMayAsk(i.latestCode); } catch (e) {} }
   $("updBanner").hidden = !newer || UPD.busy || dismissed;
   if (newer) $("updBannerVer").textContent = "Update ready: " + i.latest;
 }
@@ -1747,15 +1749,17 @@ function updInstall() {
     return;
   }
   UPD.busy = true; $("updBarWrap").hidden = false; $("updBar").style.width = "0%";
-  updSet("Downloading " + i.latest + "…"); updUI();
-  window.Android.updateInstall(i.url);
+  updSet(i.ready ? "Opening the installer…" : "Downloading " + i.latest + "…"); updUI();
+  window.Android.updateInstall(i.url, i.latestCode);
 }
 window.__upd = e => {
   if (e.type === "check") {
     UPD.info = e; S.updLastCheck = Date.now(); save();
-    if (e.newer) { const mb = e.size ? " (" + (e.size / 1048576).toFixed(1) + " MB)" : ""; updSet(e.latest + " is available" + mb + ". You have v" + e.current + "."); }
+    if (e.newer && e.ready) updSet(e.latest + " is downloaded and ready to install.");
+    else if (e.newer) { const mb = e.size ? " (" + (e.size / 1048576).toFixed(1) + " MB)" : ""; updSet(e.latest + " is available" + mb + ". You have v" + e.current + "."); }
     else updSet("You're on the latest version (v" + e.current + ").");
     if (UPD.manual && !e.newer) toast("Shadow Coin is up to date");
+    if (UPD.after && e.newer) { UPD.after = false; updUI(); updInstall(); return; }
   } else if (e.type === "progress") {
     if (e.pct >= 0) { $("updBar").style.width = e.pct + "%"; updSet("Downloading… " + e.pct + "%"); }
   } else if (e.type === "downloaded") {
@@ -1783,8 +1787,21 @@ if (canUpdate()) {
 $("updCheck").addEventListener("click", () => updCheck(true));
 $("updInstall").addEventListener("click", updInstall);
 $("updNow").addEventListener("click", () => { render(); openSheet("settingsSheet"); $("updGroup").scrollIntoView({ block: "center" }); updInstall(); });
-$("updLater").addEventListener("click", () => { if (UPD.info) { S.updSkip = UPD.info.latest; save(); } updUI(); });
-$("updAuto").addEventListener("click", () => { S.autoUpdate = S.autoUpdate === false; save(); updUI(); if (S.autoUpdate) updCheck(false); });
+$("updLater").addEventListener("click", () => {
+  if (UPD.info) { S.updSkip = UPD.info.latest; save(); try { window.Android.updateDecline(UPD.info.latestCode); } catch (e) {} }
+  updUI(); toast("OK. Shadow Coin will ask again when the next version is out.");
+});
+// notification "Install" when the download is gone or the install permission is still off
+window.__updInstallNow = () => {
+  render(); openSheet("settingsSheet"); $("updGroup").scrollIntoView({ block: "center" });
+  UPD.after = true; updCheck(true);
+};
+$("updAuto").addEventListener("click", () => {
+  S.autoUpdate = S.autoUpdate === false; save(); updUI();
+  try { window.Android.setAutoUpdate(S.autoUpdate); } catch (e) {}
+  if (S.autoUpdate) updCheck(false);
+});
+try { if (has2("setAutoUpdate")) window.Android.setAutoUpdate(S.autoUpdate !== false); } catch (e) {}
 
 /* ---------- support / donations (hidden until SUPPORT_ON = true) ---------- */
 const SUPPORT_ON = true;
@@ -2281,6 +2298,16 @@ $("setupNext").addEventListener("click", () => {
 });
 $("setupBack").addEventListener("click", () => { if (stepI > 0) { stepI--; renderSetup(); } });
 $("setupSkip").addEventListener("click", () => { S.setupDone = true; save(); closeSheet("setupSheet"); render(); });
+
+/* ---------- phone back button: close the top screen, then go to Overview, then leave ---------- */
+window.__back = () => {
+  if (!$("setupSheet").hidden) return true;                       // finish or skip setup first
+  const open = [...document.querySelectorAll(".sheet:not([hidden])")];
+  if (open.length) { closeSheet(open[open.length - 1].id); return true; }
+  if (!$("heroPanel").hidden) { $("heroToggle").click(); return true; }
+  if (!$("overview").hidden) return false;                         // on Overview: let Android close the app
+  $("tab-overview").click(); window.scrollTo(0, 0); return true;
+};
 
 /* ---------- hook the new pieces into the app's render ---------- */
 const _renderSummary = renderSummary;
