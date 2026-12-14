@@ -11,6 +11,14 @@ import android.provider.Settings;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.graphics.drawable.Icon;
+import android.util.Base64;
 import android.app.KeyguardManager;
 import android.content.ComponentName;
 import android.hardware.biometrics.BiometricPrompt;
@@ -44,7 +52,7 @@ public class MainActivity extends Activity {
     private String pendingShare = null;
     private volatile boolean wantToken = false;
     private long lastClipStamp = -1;
-    private static final int REQ_KEYGUARD = 41, REQ_BACKUP = 42, REQ_RESTORE = 43;
+    private static final int REQ_KEYGUARD = 41, REQ_BACKUP = 42, REQ_RESTORE = 43, REQ_IMAGE = 44;
     private FrameLayout root;
     private View lockView;
     private boolean locked = false, authing = false;
@@ -292,6 +300,14 @@ public class MainActivity extends Activity {
             js("window.__backup && window.__backup(" + ok + "," + JSONObject.quote(msg) + ")");
             return;
         }
+        if (req == REQ_IMAGE) {
+            String url = null;
+            if (res == RESULT_OK && data != null && data.getData() != null) {
+                try { url = squareImage(data.getData(), 256); } catch (Exception e) { url = null; }
+            }
+            js("window.__image && window.__image(" + (url == null ? "null" : JSONObject.quote(url)) + ")");
+            return;
+        }
         if (req == REQ_RESTORE) {
             String text = null;
             if (res == RESULT_OK && data != null && data.getData() != null) {
@@ -300,6 +316,27 @@ public class MainActivity extends Activity {
             }
             js("window.__restore && window.__restore(" + (text == null ? "null" : JSONObject.quote(text)) + ")");
         }
+    }
+
+    /** Loads a picked image, crops it to a centered square and returns it as a small PNG data URL. */
+    private String squareImage(Uri uri, int size) throws Exception {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
+        int sample = 1;
+        while (Math.min(o.outWidth, o.outHeight) / (sample * 2) >= size) sample *= 2;
+        BitmapFactory.Options o2 = new BitmapFactory.Options();
+        o2.inSampleSize = sample;
+        Bitmap src;
+        try (InputStream in = getContentResolver().openInputStream(uri)) { src = BitmapFactory.decodeStream(in, null, o2); }
+        if (src == null) throw new Exception("not an image");
+        int side = Math.min(src.getWidth(), src.getHeight());
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Rect from = new Rect((src.getWidth() - side) / 2, (src.getHeight() - side) / 2, (src.getWidth() + side) / 2, (src.getHeight() + side) / 2);
+        new Canvas(out).drawBitmap(src, from, new Rect(0, 0, size, size), new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        out.compress(Bitmap.CompressFormat.PNG, 100, bo);
+        return "data:image/png;base64," + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
     }
 
     private void js(String code) { runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); }); }
@@ -467,6 +504,44 @@ public class MainActivity extends Activity {
             i.addCategory(Intent.CATEGORY_OPENABLE);
             i.setType("*/*");
             runOnUiThread(() -> { try { startActivityForResult(i, REQ_RESTORE); } catch (Exception ignored) {} });
+        }
+
+        /* ---------- custom image: in-app logo + home-screen shortcut ---------- */
+        @JavascriptInterface
+        public void pickImage() {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            runOnUiThread(() -> { try { startActivityForResult(i, REQ_IMAGE); } catch (Exception ignored) {} });
+        }
+
+        @JavascriptInterface
+        public boolean canPinShortcut() {
+            ShortcutManager sm = ctx.getSystemService(ShortcutManager.class);
+            return sm != null && sm.isRequestPinShortcutSupported();
+        }
+
+        /** Asks the launcher to add a Shadow Coin shortcut that uses the given image as its icon. */
+        @JavascriptInterface
+        public boolean pinShortcut(String dataUrl) {
+            try {
+                ShortcutManager sm = ctx.getSystemService(ShortcutManager.class);
+                if (sm == null || !sm.isRequestPinShortcutSupported()) return false;
+                byte[] png = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.DEFAULT);
+                Bitmap img = BitmapFactory.decodeByteArray(png, 0, png.length);
+                // adaptive icons are masked to a circle/squircle: put the picture in the safe middle area
+                Bitmap canvasBmp = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(canvasBmp);
+                c.drawColor(0xFF040807);
+                c.drawBitmap(img, null, new Rect(72, 72, 360, 360), new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+                Intent open = new Intent(Intent.ACTION_MAIN, null, ctx, MainActivity.class);
+                ShortcutInfo info = new ShortcutInfo.Builder(ctx, "custom-" + System.currentTimeMillis())
+                        .setShortLabel("Shadow Coin")
+                        .setIcon(Icon.createWithAdaptiveBitmap(canvasBmp))
+                        .setIntent(open)
+                        .build();
+                return sm.requestPinShortcut(info, null);
+            } catch (Exception e) { return false; }
         }
 
         /* ---------- launcher icon ---------- */
