@@ -530,6 +530,11 @@ form.add > * { min-width: 0; }
       <div class="upd-notes" id="updNotes" hidden></div>
       <button class="btn ghost" id="updCheck" type="button">Check for updates</button>
       <button class="btn" id="updInstall" type="button" hidden>Download &amp; install</button>
+      <button class="btn ghost" id="updBack" type="button" hidden>Go back to the previous version</button>
+      <div id="updBackAsk" hidden style="display:grid;gap:8px">
+        <p class="note" style="color:var(--fg)">Is this version broken? Going back installs the one before it and keeps your data. A backup is saved first. You'll be offered the next update when it's out.</p>
+        <div class="row"><button class="btn ghost" id="updBackNo" type="button" style="flex:1">Cancel</button><button class="btn" id="updBackYes" type="button" style="flex:1">Go back</button></div>
+      </div>
     </div>
     <div class="group" id="supportGroup" hidden>
       <h2>Support Shadow Coin</h2>
@@ -1888,6 +1893,7 @@ function updUI() {
   $("updCheck").hidden = UPD.busy;
   $("updCheck").disabled = false;
   $("updNotes").hidden = !newer || !i.notes;
+  $("updBack").hidden = !(i && i.prevUrl) || UPD.busy || !has2("updateGoBack") || !$("updBackAsk").hidden;
   if (newer && i.notes) $("updNotes").textContent = "What's new: " + i.notes;
   let dismissed = newer && S.updSkip === i.latest;
   if (newer && has2("updateMayAsk")) { try { dismissed = !window.Android.updateMayAsk(i.latestCode); } catch (e) {} }
@@ -1918,8 +1924,9 @@ window.__upd = e => {
     UPD.info = e; S.updLastCheck = Date.now(); save();
     if (e.newer && e.ready) updSet(e.latest + " is downloaded and ready to install.");
     else if (e.newer) { const mb = e.size ? " (" + (e.size / 1048576).toFixed(1) + " MB)" : ""; updSet(e.latest + " is available" + mb + ". You have v" + e.current + "."); }
+    else if (e.wentBack) updSet("You went back to v" + e.current + ". The next update will show up here.");
     else updSet("You're on the latest version (v" + e.current + ").");
-    if (UPD.manual && !e.newer) toast("Shadow Coin is up to date");
+    if (UPD.manual && !e.newer) toast(e.wentBack ? "No newer version yet" : "Shadow Coin is up to date");
     if (UPD.after && e.newer) { UPD.after = false; updUI(); updInstall(); return; }
   } else if (e.type === "progress") {
     if (e.pct >= 0) { $("updBar").style.width = e.pct + "%"; updSet("Downloading… " + e.pct + "%"); }
@@ -1946,6 +1953,26 @@ if (canUpdate()) {
   if (S.autoUpdate !== false) setTimeout(() => updCheck(false), 2500); // quick check each time the app opens
 }
 $("updCheck").addEventListener("click", () => updCheck(true));
+
+/* ---------- go back to the previous version ---------- */
+$("updBack").addEventListener("click", () => { $("updBackAsk").hidden = false; updUI(); });
+$("updBackNo").addEventListener("click", () => { $("updBackAsk").hidden = true; updUI(); });
+$("updBackYes").addEventListener("click", () => {
+  const i = UPD.info; if (!i || !i.prevUrl || UPD.busy) return;
+  if (!window.Android.canInstall()) {
+    updSet("One-time step: allow Shadow Coin to install updates, then come back and tap Go back again.");
+    toast("Turn on \"Allow from this source\", then come back");
+    window.Android.openInstallPermission(); return;
+  }
+  let where = "";
+  try { where = window.Android.backupAuto("ShadowCoin-before-going-back.json", backupJson()); } catch (e) {}
+  if (!where) { toast("Couldn't save a backup, so nothing was changed"); return; }
+  $("updBackAsk").hidden = true;
+  UPD.busy = true; $("updBarWrap").hidden = false; $("updBar").style.width = "0%";
+  updSet("Getting the previous version…"); updUI();
+  window.Android.updateGoBack(i.prevUrl);
+});
+
 $("updInstall").addEventListener("click", updInstall);
 $("updNow").addEventListener("click", () => { render(); openSheet("settingsSheet"); $("updGroup").scrollIntoView({ block: "center" }); updInstall(); });
 $("updLater").addEventListener("click", () => {
@@ -2401,6 +2428,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Go back button", "Starting with the next update, if a new version is broken you can go back to the one before it in Settings → App updates. Your data stays."],
   ["App icon fix", "Changing your app icon no longer closes the app. The new icon shows up after you leave."],
   ["Help us reach Google Play", "To list Shadow Coin on the Play Store, Google needs 12 people using it for 14 days. The app now sends an anonymous daily ping so we can count users. No personal data is used or sent. Turn it off in Settings → Data."]
 ];

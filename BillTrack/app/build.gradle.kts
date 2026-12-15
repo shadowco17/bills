@@ -1,5 +1,9 @@
 val buildNum = (project.findProperty("buildNum") as String?)?.toIntOrNull() ?: 3
 
+// Android only installs a higher version code over a lower one. Normal builds use buildNum * 10;
+// the "go back" build of the previous version uses (newest * 10 + 1), so it installs over the newest and keeps the data.
+val verCode = (project.findProperty("verCode") as String?)?.toIntOrNull() ?: (buildNum * 10)
+
 plugins { id("com.android.application") }
 
 android {
@@ -10,7 +14,7 @@ android {
         applicationId = "com.shadow.billtrack"
         minSdk = 26
         targetSdk = 34
-        versionCode = buildNum
+        versionCode = verCode
         versionName = "1.$buildNum"
     }
 

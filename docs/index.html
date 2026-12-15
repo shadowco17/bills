@@ -91,6 +91,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--soft);fo
 <details><summary>Nothing happens when I tap Download</summary><p>Links opened inside apps like Snapchat, Messenger or Instagram often can’t download files. Open the menu (usually three dots), choose to open the page in your browser, and try again.</p></details>
 <details><summary>My phone warns me about the app</summary><p>Android shows a warning for apps that don’t come from the Play Store, and Shadow Coin isn’t there yet. If you trust where you got this link, choose the option to install anyway. If Play Protect offers to scan it, that’s fine too.</p></details>
 <details><summary>My Samsung phone blocks it</summary><p>Newer Galaxy phones have Auto Blocker, which stops apps from outside the store. Go to Settings, Security and privacy, Auto Blocker, and turn it off to install. You can turn it back on afterward, but you’ll need it off again for updates.</p></details>
+<details id="prev" hidden><summary>The newest version won’t open</summary><p>Install the <a href="ShadowCoin-previous.apk" download="ShadowCoin-previous.apk" type="application/vnd.android.package-archive">previous version</a> over it. Don’t uninstall first, and your data stays. The app offers the next update when it’s out.</p></details>
 <details><summary>How do I get updates?</summary><p>Shadow Coin checks for new versions and tells you when one is ready. Tap Install and your data stays put.</p></details>
 </div>
 </div></section>
@@ -108,6 +109,6 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--soft);fo
 <p>Found a problem? <a href="https://github.com/shadowco17/bills/issues">Report it on GitHub</a></p>
 </footer>
 </div>
-<script>if(/iPhone|iPad|iPod/.test(navigator.userAgent))document.documentElement.classList.add("is-ios")</script>
+<script>if(/iPhone|iPad|iPod/.test(navigator.userAgent))document.documentElement.classList.add("is-ios");fetch("ShadowCoin-previous.apk",{method:"HEAD"}).then(function(r){if(r.ok)document.getElementById("prev").hidden=false}).catch(function(){})</script>
 </body>
 </html>

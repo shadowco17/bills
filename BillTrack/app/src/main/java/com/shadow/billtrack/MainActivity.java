@@ -499,6 +499,9 @@ public class MainActivity extends Activity {
         public boolean selfUpdate() { return BuildConfig.SELF_UPDATE; }
 
         @JavascriptInterface
+        public void updateGoBack(String url) { if (BuildConfig.SELF_UPDATE) Updater.goBack(ctx, url, MainActivity.this::sendUpdate); }
+
+        @JavascriptInterface
         public void updateCheck() { if (BuildConfig.SELF_UPDATE) Updater.check(ctx, MainActivity.this::sendUpdate); }
 
         @JavascriptInterface

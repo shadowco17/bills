@@ -39,6 +39,8 @@ public final class Updater {
     public interface Events { void send(JSONObject event); }
 
     static final String REPO = "shadowco17/bills";
+    /** Release file with the previous version, built so it installs over the newest one. */
+    private static final String PREVIOUS = "previous-version.bin";
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
     private static final Pattern TAG_NUM = Pattern.compile("(\\d+)\\s*$");
     private static final String CHANNEL = "updates";
@@ -50,12 +52,18 @@ public final class Updater {
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("billtrack", Context.MODE_PRIVATE); }
 
-    static int currentCode(Context ctx) {
+    private static int versionCode(Context ctx) {
         try {
             PackageInfo p = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
             return Build.VERSION.SDK_INT >= 28 ? (int) p.getLongVersionCode() : p.versionCode;
         } catch (Exception e) { return 0; }
     }
+
+    /** Release number this install counts as (see verCode in build.gradle.kts). */
+    static int currentCode(Context ctx) { return versionCode(ctx) / 10; }
+
+    /** True after "Go back": running the previous version, so the release it replaced isn't offered again. */
+    static boolean wentBack(Context ctx) { return versionCode(ctx) % 10 != 0; }
 
     static String currentName(Context ctx) {
         try { return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName; }
@@ -95,6 +103,7 @@ public final class Updater {
 
     /** The user said no to this version. */
     static void decline(Context ctx, int code) {
+        if (code <= 0) return;   // cancelled going back, not an update
         prefs(ctx).edit().putInt("declinedCode", Math.max(code, prefs(ctx).getInt("declinedCode", 0)))
                 .putLong("declinedAt", System.currentTimeMillis()).apply();
         android.app.NotificationManager nm = ctx.getSystemService(NotificationManager.class);
@@ -206,11 +215,13 @@ public final class Updater {
         String tag = rel.optString("tag_name", "");
         Matcher m = TAG_NUM.matcher(tag);
         int latest = m.find() ? Integer.parseInt(m.group(1)) : 0;
-        String url = null; long size = 0;
+        String url = null, prevUrl = null; long size = 0;
         JSONArray assets = rel.optJSONArray("assets");
         if (assets != null) for (int i = 0; i < assets.length(); i++) {
             JSONObject a = assets.getJSONObject(i);
-            if (a.optString("name").toLowerCase().endsWith(".apk")) { url = a.optString("browser_download_url"); size = a.optLong("size"); break; }
+            String name = a.optString("name");
+            if (PREVIOUS.equals(name)) prevUrl = a.optString("browser_download_url");
+            else if (url == null && name.toLowerCase().endsWith(".apk")) { url = a.optString("browser_download_url"); size = a.optLong("size"); }
         }
         int cur = currentCode(ctx);
         JSONObject o = ev("check");
@@ -221,10 +232,19 @@ public final class Updater {
         o.put("newer", url != null && latest > cur);
         o.put("url", url == null ? "" : url);
         o.put("size", size);
+        // the go-back file only fits the release it was made for
+        o.put("prevUrl", prevUrl != null && latest == cur && !wentBack(ctx) ? prevUrl : "");
+        o.put("wentBack", wentBack(ctx));
         o.put("notes", rel.optString("body", ""));
         o.put("ready", ready(ctx, latest));
         o.put("mayAsk", mayAsk(ctx, latest));
         return o;
+    }
+
+    /** "Go back": installs the previous version over this one (file number 0, never reused). */
+    static void goBack(final Context ctx, final String url, final Events out) {
+        if (!busy) apkFor(ctx, 0).delete();
+        download(ctx, url, 0, out);
     }
 
     /** Downloads the APK for this version into the private cache. Only GitHub release links are accepted. */
