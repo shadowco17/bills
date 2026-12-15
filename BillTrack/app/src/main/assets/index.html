@@ -496,7 +496,7 @@ form.add > * { min-width: 0; }
       <div id="iconWrap" hidden style="display:grid;gap:10px">
         <span class="lbl">App icon</span>
         <div class="icons" id="iconSw"></div>
-        <p class="note">Changing the icon can take a few seconds to show. If it disappears from your home screen, add it again from the app drawer.</p>
+        <p class="note">The new icon shows up a few seconds after you leave the app. If it disappears from your home screen, add it again from the app drawer.</p>
       </div>
       <div id="imgWrap" hidden style="display:grid;gap:10px">
         <span class="lbl">Your own image</span>
@@ -2096,7 +2096,7 @@ $("iconSw").addEventListener("click", e => {
   const b = e.target.closest("[data-icon]"); if (!b) return;
   try { A().setIcon(b.dataset.icon); } catch (err) {}
   [...$("iconSw").children].forEach(x => x.setAttribute("aria-pressed", x === b));
-  toast("App icon changed");
+  toast("Your new icon shows after you leave the app");
 });
 
 /* ---------- your own image: in-app logo + home-screen shortcut ---------- */
@@ -2401,17 +2401,8 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
-  ["Help us reach Google Play", "To list Shadow Coin on the Play Store, Google needs 12 people using it for 14 days. The app now sends an anonymous daily ping so we can count users. No personal data is used or sent. Turn it off in Settings → Data."],
-  ["Food stamps (SNAP / EBT)", "Turn it on in Settings to track your EBT balance, add benefits, or have them added each month. Off hides all of it."],
-  ["Shop with SNAP", "The calculator pays for food with SNAP first and skips tax on that part, like the register does. Hot food is marked separately since SNAP can't pay for it."],
-  ["Barcode scanner", "Scan items in the calculator or shopping list. Shadow Coin finds the product and remembers what you paid at each store."],
-  ["Shopping list", "Plan your trip at home, see the total and SNAP split, then tap Start shopping."],
-  ["Deals & coupons", "Tap % on any item for $ off, % off, BOGO or \"2 for $5\". Add coupons for the whole trip. Remember a deal until it ends, and see what you saved this month."],
-  ["Kroger prices & sales", "At Kroger-family stores, add your free Kroger developer key in Settings to get real shelf prices and sales when you scan or search."],
-  ["Smarter grocery budget", "Your grocery budget only counts against your leftover for the part SNAP can't cover. In the last 5 days of the month, unspent grocery money frees up unless you shop."],
-  ["EBT balance alerts", "If your EBT app sends balance alerts, Shadow Coin keeps your SNAP balance up to date."],
-  ["Updates in the background", "New versions download on their own and you get a notification to install. Say not now and it waits for the next one."],
-  ["Back button", "Back now closes the open screen and returns to Overview instead of closing the app."]
+  ["App icon fix", "Changing your app icon no longer closes the app. The new icon shows up after you leave."],
+  ["Help us reach Google Play", "To list Shadow Coin on the Play Store, Google needs 12 people using it for 14 days. The app now sends an anonymous daily ping so we can count users. No personal data is used or sent. Turn it off in Settings → Data."]
 ];
 function appVer() { try { return A() && A().appVersion ? A().appVersion() : "web"; } catch (e) { return "web"; } }
 function maybeWhatsNew() {

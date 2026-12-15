@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
     private static final int REQ_KEYGUARD = 41, REQ_BACKUP = 42, REQ_RESTORE = 43, REQ_IMAGE = 44;
     private FrameLayout root;
     private View lockView;
-    private boolean locked = false, authing = false;
+    private boolean locked = false, authing = false, ownScreen = false;
     private long stoppedAt = 0;
     private String pendingBackup = null;
     private Runnable afterAuth = null, afterAuthFail = null;
@@ -182,6 +182,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        ownScreen = false;
         ChimeListener.onNew = () -> runOnUiThread(this::pushNotifs);
         pushNotifs();
         // Back from "Install unknown apps" settings, or the Install prompt was cancelled/failed
@@ -218,6 +219,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         if (!authing) stoppedAt = System.currentTimeMillis();
+        if (!authing && !ownScreen && !isChangingConfigurations()) applyPendingIcon();
     }
 
     @Override
@@ -372,19 +374,42 @@ public class MainActivity extends Activity {
     private void js(String code) { runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); }); }
 
     /* ---------- launcher icon choice (activity-aliases in the manifest) ---------- */
-    private void applyIcon(String name) {
-        PackageManager pm = getPackageManager();
+    /** Android closes the app when the icon it was opened with is switched off, so only remember the choice here. */
+    private void chooseIcon(String name) {
         boolean known = false;
         for (String n : ICONS) if (n.equals(name)) known = true;
-        if (!known) return;
+        if (known) getSharedPreferences("billtrack", MODE_PRIVATE).edit().putString("icon", name).putBoolean("iconPending", true).apply();
+    }
+
+    /** Switches the launcher icon once the app is in the background. */
+    private void applyPendingIcon() {
+        android.content.SharedPreferences sp = getSharedPreferences("billtrack", MODE_PRIVATE);
+        if (!sp.getBoolean("iconPending", false)) return;
+        // saved right away (commit), because Android may close the app during the switch
+        sp.edit().putBoolean("iconPending", false).commit();
+        String name = sp.getString("icon", "teal");
         // enable the new one first so the app always has a launcher entry
-        pm.setComponentEnabledSetting(new ComponentName(this, getPackageName() + ".Icon_" + name),
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
-        for (String n : ICONS) if (!n.equals(name)) {
-            pm.setComponentEnabledSetting(new ComponentName(this, getPackageName() + ".Icon_" + n),
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
-        }
-        getSharedPreferences("billtrack", MODE_PRIVATE).edit().putString("icon", name).apply();
+        setIconEnabled(name, true);
+        for (String n : ICONS) if (!n.equals(name)) setIconEnabled(n, false);
+    }
+
+    private void setIconEnabled(String name, boolean on) {
+        PackageManager pm = getPackageManager();
+        ComponentName c = new ComponentName(this, "com.shadow.billtrack.Icon_" + name);
+        int now = pm.getComponentEnabledSetting(c);
+        boolean isOn = now == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                || (now == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && "teal".equals(name)); // teal is the manifest default
+        if (isOn == on) return;
+        pm.setComponentEnabledSetting(c, on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+    }
+
+    /** True while a screen the app opened itself (file or image picker, phone PIN) is in front. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void startActivityForResult(Intent i, int code, Bundle opts) {
+        if (code >= 0) ownScreen = true;
+        super.startActivityForResult(i, code, opts);
     }
 
     @Override
@@ -616,7 +641,7 @@ public class MainActivity extends Activity {
         public String getIcon() { return ctx.getSharedPreferences("billtrack", MODE_PRIVATE).getString("icon", "teal"); }
 
         @JavascriptInterface
-        public void setIcon(String name) { runOnUiThread(() -> applyIcon(name)); }
+        public void setIcon(String name) { runOnUiThread(() -> chooseIcon(name)); }
 
         @JavascriptInterface
         public void test() {
