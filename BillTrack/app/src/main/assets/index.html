@@ -157,11 +157,21 @@ form.add > * { min-width: 0; }
 .steps { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
 
 /* calculator */
-.crow { display: grid; grid-template-columns: 1fr 64px auto auto; gap: 6px; align-items: center; }
+.crow { display: grid; grid-template-columns: 1fr 52px auto auto auto; gap: 6px; align-items: center; }
+.dbtn { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font: 700 14px var(--f-body); cursor: pointer; padding: 0; }
+.dbtn.on { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+.ctot .deal { color: var(--warn); }
 .crow > * { min-width: 0; }
 .crow input { padding: 8px 10px; font-family: var(--f-num); }
 .tbtn { border-radius: 8px; padding: 7px 9px; font: 600 12px var(--f-body); cursor: pointer; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); min-width: 58px; }
 .tbtn.food { color: var(--teal); border-color: var(--teal-deep); }
+.cname-row { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cname-row b { color: var(--fg); font-weight: 500; }
+.snap-chip { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--teal) 16%, transparent); color: var(--teal); margin-left: 6px; }
+.ctot .snap { color: var(--teal); }
+.snap-big { font-family: var(--f-num); font-size: 26px; font-weight: 600; color: var(--teal); }
+.scan-btn { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.scan-btn svg { width: 18px; height: 18px; }
 .ctot { display: grid; gap: 6px; padding: 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .ctot div { display: flex; justify-content: space-between; gap: 10px; }
 .ctot .total { align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); color: var(--fg); }
@@ -344,8 +354,21 @@ form.add > * { min-width: 0; }
   </section>
 
   <section id="spend" hidden>
+    <div id="snapWrap" hidden>
+      <h2>Food stamps (SNAP / EBT)</h2>
+      <div class="card">
+        <div class="split"><span>Balance</span><span class="snap-big" id="snapBal">$0.00</span></div>
+        <form class="row" id="snapAddForm">
+          <input id="snapAddAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Add benefits" required aria-label="Add SNAP benefits">
+          <button class="btn" type="submit">Add</button>
+        </form>
+        <div class="list" id="snapList"></div>
+        <p class="note" id="snapNote"></p>
+      </div>
+    </div>
     <div class="sec-head">
       <h2>Groceries this month</h2>
+      <button class="btn ghost sm" id="openList" type="button" style="margin-left:auto;margin-right:8px">Shopping list</button>
       <button class="icon-btn" id="openCalc" type="button" aria-label="Shopping calculator">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8 6.5h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01"/></svg>
       </button>
@@ -353,8 +376,10 @@ form.add > * { min-width: 0; }
     <div class="card">
       <div class="field"><label for="gBudget">Monthly grocery budget</label><input id="gBudget" type="number" inputmode="decimal" step="0.01" min="0"></div>
       <div id="groceryFull"></div>
+      <div class="split" id="gSavedRow" hidden><span>Saved with deals and coupons this month</span><span class="num" style="color:var(--warn)" id="gSaved"></span></div>
       <form class="row" id="gForm">
         <input id="gAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Trip amount" required aria-label="Trip amount">
+        <input id="gSnap" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Paid w/ SNAP" aria-label="Part paid with SNAP" hidden style="max-width:130px">
         <button class="btn" type="submit">Log trip</button>
       </form>
       <div class="list" id="gList"></div>
@@ -426,6 +451,28 @@ form.add > * { min-width: 0; }
         <div class="field full"><label for="savingsIn">Savings (optional, kept separate)</label><input id="savingsIn" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 500"></div>
       </div>
       <p class="note">Savings don't count toward your balance. If you'd end up short before payday, Shadow Coin offers to cover it from savings and plans how to pay it back.</p>
+    </div>
+    <div class="group" id="snapGroup">
+      <h2>Food stamps (SNAP / EBT)</h2>
+      <div class="upd-row"><span>I use SNAP / EBT</span><button class="check" id="snapOn" type="button" aria-pressed="false" aria-label="I use SNAP"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+      <div id="snapSet" hidden style="display:grid;gap:10px">
+        <div class="grid2">
+          <div class="field"><label for="snapMonthly">Monthly benefit (optional)</label><input id="snapMonthly" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 291"></div>
+          <div class="field"><label for="snapDay">Arrives on day</label><input id="snapDay" type="number" inputmode="numeric" min="1" max="28" placeholder="e.g. 5"></div>
+        </div>
+        <p class="note">With a monthly amount and day, Shadow Coin adds your benefits on that day each month. Food paid with SNAP isn't taxed, like at the register, and your grocery budget only counts against your leftover for the part SNAP can't cover.</p>
+      </div>
+      <p class="note" id="snapOffNote">Turn this on to track your EBT balance and use it in the shopping calculator. When it's off, all SNAP options are hidden.</p>
+    </div>
+    <div class="group" id="krogerGroup">
+      <h2>Live prices &amp; sales (Kroger stores)</h2>
+      <p class="note">Works for Kroger, Ralphs, Fred Meyer, King Soopers, Fry's, Smith's, Dillons, Harris Teeter, QFC, Mariano's, Pick 'n Save, Food 4 Less and other Kroger stores. Make a free account at developer.kroger.com, register an app, and paste its Client ID and Client Secret here. They stay on this phone.</p>
+      <button class="btn ghost sm" id="kgOpen" type="button" style="justify-self:start">Open developer.kroger.com</button>
+      <div class="field"><label for="kgId">Client ID</label><input id="kgId" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="kgSecret">Client Secret</label><input id="kgSecret" type="password" autocomplete="off" spellcheck="false"></div>
+      <div class="row"><input id="kgZip" inputmode="numeric" maxlength="5" placeholder="ZIP code" aria-label="ZIP code" style="flex:1"><button class="btn ghost" id="kgFind" type="button">Find my store</button></div>
+      <div class="field" id="kgLocF" hidden><label for="kgLoc">Your store</label><select id="kgLoc"></select></div>
+      <p class="note" id="kgNote"></p>
     </div>
     <div class="group" id="remindWrap">
       <h2>Reminders</h2>
@@ -548,7 +595,12 @@ form.add > * { min-width: 0; }
     <p class="note">Picking a state fills in its statewide rates. Add your city or county rate on top, and check a receipt once to dial it in.</p>
     <datalist id="storeList"><option value="Walmart"><option value="Kroger"><option value="Aldi"><option value="H-E-B"><option value="Costco"><option value="Target"><option value="Sam's Club"><option value="Publix"><option value="Meijer"><option value="Whole Foods"><option value="Trader Joe's"><option value="Dollar General"></datalist>
     <form id="calcForm" novalidate style="display:grid"><div class="list" id="calcRows"></div><button type="submit" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">Next</button></form>
-    <button class="btn ghost" id="calcAdd" type="button">+ Add item</button>
+    <div class="row"><button class="btn ghost" id="calcAdd" type="button" style="flex:1">+ Add item</button><button class="btn ghost scan-btn" id="calcScan" type="button" hidden style="flex:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scan barcode</button></div>
+    <details id="couponBox" style="display:grid;gap:8px"><summary class="lbl" style="cursor:pointer">Coupons for the whole trip <span id="couponCount"></span></summary>
+      <div class="list" id="couponList" style="margin-top:8px"></div>
+      <form class="row" id="couponForm" style="margin-top:8px"><input id="couponName" placeholder="e.g. $5 off $25" aria-label="Coupon" style="flex:2"><input id="couponAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$ off" required aria-label="Coupon amount" style="flex:1"><button class="btn" type="submit">Add</button></form>
+    </details>
+    <div class="upd-row" id="calcSnapRow" hidden><span>Pay food with SNAP first</span><button class="check" id="calcSnapBtn" type="button" aria-pressed="true" aria-label="Pay food with SNAP first"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
     <div class="ctot" id="calcTot"></div>
     <div class="row">
       <button class="btn" id="calcLog" type="button" style="flex:1">Log as grocery trip</button>
@@ -571,6 +623,45 @@ form.add > * { min-width: 0; }
       <button class="btn full" type="submit">Add station</button>
     </form>
     <p class="note">With a Sam's Club number the app pulls that club's posted price (the number is in the club's web address, like samsclub.com/club/4870). For any other station, type the pump price once and update it when it changes. Fill-ups then work out the gallons for you.</p>
+  </div>
+</div>
+
+<!-- Deal / coupon for one item -->
+<div class="sheet" id="dealSheet" hidden role="dialog" aria-modal="true" aria-labelledby="dealTitle">
+  <div class="sheet-back" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="dealTitle">Deal or coupon</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+    <div class="seg" role="group" aria-label="Deal type" id="dealKinds">
+      <button type="button" data-dk="off">$ off</button><button type="button" data-dk="pct">% off</button><button type="button" data-dk="bogo">BOGO</button><button type="button" data-dk="multi">X for $</button>
+    </div>
+    <div class="grid2" id="dealFields">
+      <div class="field" id="dealAF"><label for="dealA" id="dealALbl">Amount off each</label><input id="dealA" type="number" inputmode="decimal" step="0.01" min="0"></div>
+      <div class="field" id="dealBF"><label for="dealB">For $</label><input id="dealB" type="number" inputmode="decimal" step="0.01" min="0"></div>
+    </div>
+    <div class="field"><label for="dealUntil">Remember this deal until (optional)</label><input id="dealUntil" type="date"></div>
+    <p class="note" id="dealPreview"></p>
+    <div class="row"><button class="btn danger" id="dealRemove" type="button">Remove deal</button><button class="btn" id="dealSave" type="button" style="flex:1">Save</button></div>
+  </div>
+</div>
+
+<!-- Shopping list -->
+<div class="sheet" id="listSheet" hidden role="dialog" aria-modal="true" aria-labelledby="listTitle">
+  <div class="sheet-back" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="listTitle">Shopping list</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+    <p class="note">Plan your trip at home. Items you've bought before fill in their last price at your store.</p>
+    <form class="row" id="listForm">
+      <input id="listName" list="listKnown" placeholder="Item, e.g. milk" required aria-label="Item name" style="flex:2">
+      <input id="listPrice" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Price" aria-label="Price" style="flex:1">
+      <button class="btn" type="submit">Add</button>
+    </form>
+    <datalist id="listKnown"></datalist>
+    <button class="btn ghost sm" id="kgSearch" type="button" hidden style="justify-self:start">Search prices at your Kroger store</button>
+    <div class="list" id="kgResults"></div>
+    <button class="btn ghost scan-btn" id="listScan" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scan to add</button>
+    <div class="list" id="listRows"></div>
+    <div class="ctot" id="listTot"></div>
+    <div class="row"><button class="btn" id="listGo" type="button" style="flex:2">Start shopping</button><button class="btn ghost" id="listClear" type="button" style="flex:1">Clear</button></div>
   </div>
 </div>
 
@@ -709,7 +800,9 @@ function blankState(keep) {
   return { sample: false, balance: 0, payFreq: keep?.payFreq || "biweekly", payAnchor: keep?.payAnchor || "", remindTime: keep?.remindTime || "09:00",
     groceryBudget: 0, gasBudget: 0, month: curMonth, bills: [], groceries: [], gas: [], plans: [], inbox: [],
     stations: keep?.stations || [], income: [], hist: {}, payAmt: keep?.payAmt || 0, gasStation: keep?.gasStation || "",
-    calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null, sfGuideDone: !!keep?.sfGuideDone, notif: keep?.notif || { recent: [] } };
+    calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null, sfGuideDone: !!keep?.sfGuideDone, notif: keep?.notif || { recent: [] },
+    snap: keep?.snap ? { ...keep.snap, log: [] } : { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }, prices: keep?.prices || {},
+    deals: keep?.deals || {}, list: [], kroger: keep?.kroger || { id: "", secret: "", zip: "", loc: "", locName: "", token: "", exp: 0 } };
 }
 function sampleState() {
   const s = blankState();
@@ -762,6 +855,8 @@ if (!S) {
 }
 S.gas ||= []; S.inbox ||= []; S.gasBudget ??= 0; S.remindTime ||= "09:00";
 S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= [];
+S.snap ||= { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }; S.snap.log ||= []; S.prices ||= {}; S.calc.useSnap ??= true;
+const snapOn = () => !!(S.snap && S.snap.on);
 S.notif ||= { recent: [] }; S.stations ||= []; S.income ||= []; S.hist ||= {}; S.payAmt ??= 0; S.gasStation ??= "";
 
 var syncT;
@@ -860,12 +955,20 @@ function money() {
   const due = items.filter(counted);
   const billsDue = due.reduce((a,it)=>a+it.amt,0);
   const extraUsed = due.reduce((a,it)=>a + (it.amt - it.b.amount), 0);
-  const gSpent = spentThisMonth(S.groceries), gLeft = Math.max(0, S.groceryBudget - gSpent);
+  const gSpent = spentThisMonth(S.groceries), gBudgetLeft = Math.max(0, S.groceryBudget - gSpent);
+  const gSnap = snapOn() ? Math.min(gBudgetLeft, Math.max(0, S.snap.balance)) : 0;   // SNAP covers this part of the budget
+  let gLeft = gBudgetLeft - gSnap, gReleased = 0;
+  // last 5 days of the month: if you haven't bought groceries in that stretch, stop holding the unspent budget
+  const monthEnd = monthBounds(curMonth)[1], daysLeft = Math.round((monthEnd - today) / DAY);
+  if (daysLeft <= 4 && gLeft > 0) {
+    const windowStart = iso(addDays(monthEnd, -4));
+    if (!S.groceries.some(g => g.month === curMonth && g.date >= windowStart)) { gReleased = gLeft; gLeft = 0; }
+  }
   const gasSpent = spentThisMonth(S.gas), gasLeft = Math.max(0, S.gasBudget - gasSpent);
   let saveAmt = 0, nowAmt = 0;
   S.plans.forEach(p => { const r = planInfo(p).reserved; if (p.mode === "now" || !p.due) nowAmt += r; else saveAmt += r; });
   const left = S.balance - billsDue - gLeft - gasLeft - saveAmt - nowAmt;
-  return { items, billsDue, extraUsed, gSpent, gLeft, gasSpent, gasLeft, saveAmt, nowAmt, left };
+  return { items, billsDue, extraUsed, gSpent, gLeft, gSnap, gReleased, daysLeft, gasSpent, gasLeft, saveAmt, nowAmt, left };
 }
 
 /* ---------- reminders: 7 days / 3 days / day-of / 7 days late for unpaid bills, plus paydays ---------- */
@@ -1150,7 +1253,9 @@ function renderSummary() {
     <div><span>Balance</span><span class="num">${fmt(S.balance)}</span></div>
     <div><span>Unpaid bills before payday</span><span class="num">−${fmt(M.billsDue)}</span></div>
     ${Math.abs(M.extraUsed) >= 0.005 ? `<div class="sub"><span>${M.extraUsed > 0 ? "includes extra over usual" : "includes savings vs usual"}</span><span class="num">${M.extraUsed > 0 ? "+" : "−"}${fmt(Math.abs(M.extraUsed))}</span></div>` : ""}
-    <div><span>Grocery budget left</span><span class="num">−${fmt(M.gLeft)}</span></div>
+    <div><span>Grocery budget left${M.gSnap ? " (after SNAP)" : ""}</span><span class="num">−${fmt(M.gLeft)}</span></div>
+    ${M.gSnap ? `<div class="sub"><span>SNAP covers</span><span class="num" style="color:var(--teal)">${fmt(M.gSnap)}</span></div>` : ""}
+    ${M.gReleased ? `<div class="sub" title="The month ends in ${M.daysLeft + 1} day${M.daysLeft ? "s" : ""}. Log a grocery trip and the budget is held again."><span>Freed up, month ends in ${M.daysLeft + 1}d</span><span class="num" style="color:var(--teal)">+${fmt(M.gReleased)}</span></div>` : ""}
     <div><span>Gas budget left</span><span class="num">−${fmt(M.gasLeft)}</span></div>
     ${M.saveAmt ? `<div><span>Set aside for planned buys</span><span class="num">−${fmt(M.saveAmt)}</span></div>` : ""}
     ${M.nowAmt ? `<div><span>Buying now</span><span class="num">−${fmt(M.nowAmt)}</span></div>` : ""}`;
@@ -1197,7 +1302,7 @@ function renderLists() {
       </div></div>`).join("");
 
   const gs = S.groceries.filter(g => g.month === curMonth).slice().reverse();
-  $("gList").innerHTML = gs.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.store || "Groceries")}</div><div class="meta">${short(parse(g.date))}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete trip" data-delg="${g.id}">×</button></div></div>`).join("");
+  $("gList").innerHTML = gs.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.store || "Groceries")}</div><div class="meta">${short(parse(g.date))}${g.snap && snapOn() ? ` · <span style="color:var(--teal)">${fmt(g.snap)} SNAP</span>` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete trip" data-delg="${g.id}">×</button></div></div>`).join("");
   const gas = S.gas.filter(g => g.month === curMonth).slice().reverse();
   $("gasList").innerHTML = gas.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.station || "Gas")}</div><div class="meta">${short(parse(g.date))}${g.gallons ? ` · ${g.gallons} gal · ${fmt(g.amount / g.gallons)}/gal` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete fill-up" data-delgas="${g.id}">×</button></div></div>`).join("");
 
@@ -1339,6 +1444,18 @@ function processNotifs() {
   if (!list.length) return;
   const res = { paid: 0, groc: 0, gas: 0, inc: 0, inbox: 0 };
   list.forEach(n => {
+    if (n.src === "ebt") {   // EBT/SNAP balance alert from Propel, ConnectEBT or a state EBT app
+      const all = ((n.title || "") + " " + (n.text || "")).replace(/\s+/g, " ");
+      const m = all.match(/(?:snap|ebt|food)[^$]{0,60}?balance[^$\d]{0,30}\$\s?([\d,]+\.\d{2})/i) || all.match(/balance[^$\d]{0,40}\$\s?([\d,]+\.\d{2})/i);
+      let result = "ignored (no SNAP balance)";
+      if (m && snapOn() && !/cash/i.test(all.slice(Math.max(0, all.indexOf(m[0]) - 25), all.indexOf(m[0]) + 10))) {
+        const bal = parseFloat(m[1].replace(/,/g, ""));
+        if (Math.abs(bal - S.snap.balance) >= 0.01) { S.snap.log.unshift({ id: uid(), date: iso(today), amount: Math.round((bal - S.snap.balance) * 100) / 100, what: "Balance from EBT alert" }); S.snap.balance = bal; }
+        result = "SNAP balance " + fmt(bal);
+      } else if (m && !snapOn()) result = "ignored (SNAP is off)";
+      S.notif.recent.unshift({ at: n.at, text: all.slice(0, 140), result });
+      return;
+    }
     const p = parseAlert(n.title || "", n.text || "");
     const date = new Date(n.at || Date.now()); date.setHours(0, 0, 0, 0);
     let result = p.skip || "";
@@ -1460,7 +1577,11 @@ document.addEventListener("click", e => {
     commit(b.name + (i < 0 ? " paid" : " unpaid"));
   }
   if (t.dataset.edit) openBillSheet(t.dataset.edit);
-  if (t.dataset.delg) { S.groceries = S.groceries.filter(x => x.id !== t.dataset.delg); commit("Trip removed"); }
+  if (t.dataset.delg) {
+    const g = S.groceries.find(x => x.id === t.dataset.delg);
+    if (g && g.snap && snapOn()) { S.snap.balance = Math.round((S.snap.balance + g.snap) * 100) / 100; S.snap.log.unshift({ id: uid(), date: iso(today), amount: g.snap, what: "Trip removed, SNAP put back" }); }
+    S.groceries = S.groceries.filter(x => x.id !== t.dataset.delg); commit("Trip removed");
+  }
   if (t.dataset.delgas) { S.gas = S.gas.filter(x => x.id !== t.dataset.delgas); commit("Fill-up removed"); }
   if (t.dataset.delp) { S.plans = S.plans.filter(x => x.id !== t.dataset.delp); commit("Removed from plan"); }
   if (t.dataset.nowp) { const p = S.plans.find(x => x.id === t.dataset.nowp); p.mode = "now"; commit(p.name + " counted now"); }
@@ -1556,8 +1677,10 @@ $("bDelete").addEventListener("click", e => {
 /* ---------- groceries, gas ---------- */
 $("gForm").addEventListener("submit", e => {
   e.preventDefault();
-  S.groceries.push({ id: uid(), amount: num($("gAmt").value), month: curMonth, date: iso(today), store: "" });
-  e.target.reset(); commit("Trip logged");
+  const amt = num($("gAmt").value), sn = snapOn() ? Math.min(amt, num($("gSnap").value)) : 0;
+  S.groceries.push({ id: uid(), amount: amt, snap: sn, month: curMonth, date: iso(today), store: "" });
+  if (sn) snapSpend(sn, "Groceries");
+  e.target.reset(); commit("Trip logged" + (sn ? ` (${fmt(sn)} SNAP)` : ""));
 });
 $("gasForm").addEventListener("submit", e => {
   e.preventDefault();
@@ -1608,28 +1731,60 @@ $("cmpFull").addEventListener("click", () => { cmpMode = "full"; renderCompare()
 
 /* ---------- shopping calculator ---------- */
 $("cState").innerHTML = '<option value="">Pick your state</option>' + Object.entries(STATES).sort((a, b) => a[1][0].localeCompare(b[1][0])).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join("");
-function calcTotals() {
-  let sub = 0, tax = 0, count = 0;
-  S.calc.items.forEach(it => { const q = parseFloat(it.qty) || 0, line = num(it.price) * q; if (num(it.price) > 0) count += q; sub += line; tax += line * ((it.type === "food" ? S.calc.food : S.calc.other) || 0) / 100; });
-  tax = Math.round(tax * 100) / 100;
-  return { sub, tax, total: sub + tax, count: Math.round(count * 100) / 100 };
+function calcTotals() { return itemsTotals(S.calc.items, S.calc.coupons); }
+/** One item's price after its deal ($ off each, % off, BOGO, or "2 for $5"). */
+function lineNet(it) {
+  const p = num(it.price), q = parseFloat(it.qty) || 0, full = p * q, d = it.deal;
+  if (!d || !p || !q) return { full, net: full };
+  let net = full;
+  if (d.kind === "off") net = Math.max(0, full - Math.min(p, num(d.a)) * q);
+  else if (d.kind === "pct") net = full * (1 - Math.min(100, Math.max(0, num(d.a))) / 100);
+  else if (d.kind === "bogo") net = p * Math.ceil(q / 2);
+  else if (d.kind === "multi") { const n = Math.max(1, parseInt(d.a) || 1); net = Math.floor(q / n) * num(d.b) + (q % n) * p; }
+  return { full, net: Math.round(net * 100) / 100 };
+}
+const dealLabel = d => !d ? "" : d.kind === "off" ? `$${num(d.a).toFixed(2)} off` : d.kind === "pct" ? `${num(d.a)}% off` : d.kind === "bogo" ? "BOGO" : `${parseInt(d.a) || 1} for $${num(d.b).toFixed(2)}`;
+function itemsTotals(items, coupons) {
+  let food = 0, other = 0, count = 0, full = 0;
+  items.forEach(it => { const q = parseFloat(it.qty) || 0, L = lineNet(it); if (num(it.price) > 0) count += q; full += L.full; if (it.type === "food") food += L.net; else other += L.net; });   // "hot" (hot/prepared) counts as other: no SNAP, general tax
+  const dealSaved = Math.round((full - food - other) * 100) / 100;
+  // trip coupons come off the whole order before tax and SNAP
+  const cAmt = (coupons || []).reduce((a, c) => a + num(c.amount), 0), pre = food + other;
+  const coupon = Math.round(Math.min(cAmt, pre) * 100) / 100, f = pre > 0 ? coupon / pre : 0;
+  food *= 1 - f; other *= 1 - f;
+  const sub = food + other;
+  // SNAP pays for eligible food first, and stores don't charge sales tax on the SNAP part
+  const snap = snapOn() && S.calc.useSnap !== false ? Math.round(Math.min(food, Math.max(0, S.snap.balance)) * 100) / 100 : 0;
+  const tax = Math.round((((food - snap) * (S.calc.food || 0)) + (other * (S.calc.other || 0))) / 100 * 100) / 100;
+  const total = sub + tax;
+  return { sub, tax, total, snap, cash: Math.round((total - snap) * 100) / 100, food, count: Math.round(count * 100) / 100, full, dealSaved, coupon, saved: Math.round((dealSaved + coupon) * 100) / 100 };
 }
 function renderCalcRows() {
   $("calcRows").innerHTML = S.calc.items.length ? S.calc.items.map((it, i) => `<div class="crow">
+      ${it.name || it.deal ? `<div class="cname-row"><b>${esc(it.name || "Item " + (i + 1))}</b>${it.deal ? `<span class="snap-chip">${dealLabel(it.deal)} · ${fmt(lineNet(it).net)}</span>` : ""}${it.hint ? " · " + esc(it.hint) : ""}</div>` : ""}
       <input id="cp-${i}" data-ci="${i}" data-f="price" type="number" inputmode="decimal" enterkeyhint="next" step="0.01" min="0" placeholder="Price" value="${it.price}" aria-label="Item ${i + 1} price">
       <input id="cq-${i}" data-ci="${i}" data-f="qty" type="number" inputmode="decimal" enterkeyhint="next" step="1" min="0" value="${it.qty}" aria-label="Item ${i + 1} quantity">
-      <button class="tbtn ${it.type === "food" ? "food" : ""}" type="button" data-ct="${i}" aria-label="Item ${i + 1} tax type">${it.type === "food" ? "Food" : "Other"}</button>
+      <button class="tbtn ${it.type === "food" ? "food" : ""}" type="button" data-ct="${i}" aria-label="Item ${i + 1} type">${it.type === "food" ? (snapOn() ? "Food·EBT" : "Food") : it.type === "hot" ? "Hot food" : "Other"}</button>
+      <button class="dbtn ${it.deal ? "on" : ""}" type="button" data-cdeal="${i}" aria-label="Deal or coupon for item ${i + 1}">%</button>
       <button class="del" type="button" data-cd="${i}" aria-label="Remove item ${i + 1}">×</button></div>`).join("")
-    : '<div class="empty">Add items as you shop. Mark each one Food or Other so it gets the right tax.</div>';
+    : `<div class="empty">Add items as you shop${window.Android && window.Android.scanBarcode ? " or scan their barcodes" : ""}. Tap the type to switch: ${snapOn() ? "Food·EBT (SNAP can pay), Hot food (hot or made-to-eat, SNAP can't pay)," : "Food, Hot food,"} or Other, so it gets the right tax.</div>`;
   renderCalcTotals();
 }
 function renderCalcTotals() {
   const T = calcTotals(), M = money();
-  const after = M.left - Math.max(0, T.total - M.gLeft);
+  // the budget's cash part is already held out of your leftover; only cash beyond it lowers the leftover
+  const after = M.left - Math.max(0, T.cash - M.gLeft);
   const budgetAfter = S.groceryBudget - M.gSpent - T.total;
+  $("calcSnapRow").hidden = !snapOn();
+  $("calcSnapBtn").setAttribute("aria-pressed", S.calc.useSnap !== false);
   $("calcTot").innerHTML = `
+    ${T.saved ? `<div><span>Before deals</span><span class="num">${fmt(T.full)}</span></div>` : ""}
+    ${T.dealSaved ? `<div class="deal"><span>Deals</span><span class="num">−${fmt(T.dealSaved)}</span></div>` : ""}
+    ${T.coupon ? `<div class="deal"><span>Coupons</span><span class="num">−${fmt(T.coupon)}</span></div>` : ""}
     <div><span>Subtotal</span><span class="num">${fmt(T.sub)}</span></div>
-    <div><span>Tax (food ${S.calc.food || 0}% · other ${S.calc.other || 0}%)</span><span class="num">${fmt(T.tax)}</span></div>
+    <div><span>Tax (food ${S.calc.food || 0}% · other ${S.calc.other || 0}%)${T.snap ? " · none on SNAP" : ""}</span><span class="num">${fmt(T.tax)}</span></div>
+    ${snapOn() && S.calc.useSnap !== false ? `<div class="snap"><span>Paid with SNAP (balance ${fmt(S.snap.balance)})</span><span class="num">−${fmt(T.snap)}</span></div>
+    <div><span>You pay (card/cash)</span><span class="num">${fmt(T.cash)}</span></div>` : ""}
     <div class="total"><span>Total <span class="num">${fmt(T.total)}</span><span class="count">${T.count} item${T.count === 1 ? "" : "s"}</span></span><span class="mini-left ${after >= 0 ? "pos" : "neg"}" title="Left over before payday if you buy this">Leftover ${fmt(after)}</span></div>
     <div><span>Grocery budget after</span><span class="num ${budgetAfter >= 0 ? "" : "neg"}">${fmt(budgetAfter)}</span></div>`;
   $("calcLog").disabled = T.total <= 0;
@@ -1664,9 +1819,10 @@ function calcNext(el) {
 $("calcRows").addEventListener("keydown", e => { if ((e.key === "Enter" || e.keyCode === 13) && calcNext(e.target)) e.preventDefault(); });
 $("calcForm").addEventListener("submit", e => { e.preventDefault(); calcNext(document.activeElement); });
 $("calcRows").addEventListener("click", e => {
-  const t = e.target.closest("[data-ct],[data-cd]"); if (!t) return;
-  if (t.dataset.ct) { const it = S.calc.items[+t.dataset.ct]; it.type = it.type === "food" ? "other" : "food"; }
+  const t = e.target.closest("[data-ct],[data-cd],[data-cdeal]"); if (!t) return;
+  if (t.dataset.ct) { const it = S.calc.items[+t.dataset.ct]; it.type = it.type === "food" ? "hot" : it.type === "hot" ? "other" : "food"; }
   if (t.dataset.cd) S.calc.items.splice(+t.dataset.cd, 1);
+  if (t.dataset.cdeal) { openDeal("calc", +t.dataset.cdeal); return; }
   save(); renderCalcRows();
 });
 $("calcAdd").addEventListener("click", () => {
@@ -1678,9 +1834,12 @@ $("calcAdd").addEventListener("click", () => {
 $("calcClear").addEventListener("click", () => { S.calc.items = [{ price: "", qty: 1, type: "food" }]; save(); renderCalcRows(); });
 $("calcLog").addEventListener("click", () => {
   const T = calcTotals(); if (T.total <= 0) return;
-  S.groceries.push({ id: uid(), amount: Math.round(T.total * 100) / 100, month: curMonth, date: iso(today), store: S.calc.store || "" });
+  S.groceries.push({ id: uid(), amount: Math.round(T.total * 100) / 100, snap: T.snap || 0, saved: T.saved || 0, month: curMonth, date: iso(today), store: S.calc.store || "" });
+  S.calc.coupons = [];
+  if (T.snap) snapSpend(T.snap, S.calc.store || "Groceries");
+  rememberPrices();
   S.calc.items = [];
-  closeSheet("calcSheet"); commit("Trip logged: " + fmt(T.total));
+  closeSheet("calcSheet"); commit("Trip logged: " + fmt(T.total) + (T.snap ? ` (${fmt(T.snap)} SNAP)` : "") + (T.saved ? ` · saved ${fmt(T.saved)}` : ""));
 });
 
 /* ---------- planned purchases ---------- */
@@ -2225,15 +2384,16 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
-  ["Updates itself", "Shadow Coin checks for new versions and installs them for you. No Orion needed."],
-  ["Backups", "Back up and restore in Settings, plus a weekly automatic backup to Downloads/ShadowCoin."],
-  ["Savings", "Add your savings in Settings. If you'd be short before payday, cover it from savings and get a payback plan that never puts you under."],
-  ["Bill calendar", "Bills tab → Calendar shows due dates and paydays by month."],
-  ["Spending trends", "A 6-month chart of bills, groceries, gas and income on the Overview."],
-  ["Your colors", "Pick a theme color (with preview) and an app icon color in Settings → Look."],
-  ["App lock", "Lock Shadow Coin with your fingerprint or PIN in Settings → Security."],
-  ["Catch-up reminders", "Add a bill inside its 7-day window and you still get a reminder."],
-  ["Faster app", "A smaller, optimized build."]
+  ["Food stamps (SNAP / EBT)", "Turn it on in Settings to track your EBT balance, add benefits, or have them added each month. Off hides all of it."],
+  ["Shop with SNAP", "The calculator pays for food with SNAP first and skips tax on that part, like the register does. Hot food is marked separately since SNAP can't pay for it."],
+  ["Barcode scanner", "Scan items in the calculator or shopping list. Shadow Coin finds the product and remembers what you paid at each store."],
+  ["Shopping list", "Plan your trip at home, see the total and SNAP split, then tap Start shopping."],
+  ["Deals & coupons", "Tap % on any item for $ off, % off, BOGO or \"2 for $5\". Add coupons for the whole trip. Remember a deal until it ends, and see what you saved this month."],
+  ["Kroger prices & sales", "At Kroger-family stores, add your free Kroger developer key in Settings to get real shelf prices and sales when you scan or search."],
+  ["Smarter grocery budget", "Your grocery budget only counts against your leftover for the part SNAP can't cover. In the last 5 days of the month, unspent grocery money frees up unless you shop."],
+  ["EBT balance alerts", "If your EBT app sends balance alerts, Shadow Coin keeps your SNAP balance up to date."],
+  ["Updates in the background", "New versions download on their own and you get a notification to install. Say not now and it waits for the next one."],
+  ["Back button", "Back now closes the open screen and returns to Overview instead of closing the app."]
 ];
 function appVer() { try { return A() && A().appVersion ? A().appVersion() : "web"; } catch (e) { return "web"; } }
 function maybeWhatsNew() {
@@ -2299,6 +2459,360 @@ $("setupNext").addEventListener("click", () => {
 $("setupBack").addEventListener("click", () => { if (stepI > 0) { stepI--; renderSetup(); } });
 $("setupSkip").addEventListener("click", () => { S.setupDone = true; save(); closeSheet("setupSheet"); render(); });
 
+/* ---------- SNAP / EBT ---------- */
+function snapSpend(amt, what) {
+  S.snap.balance = Math.max(0, Math.round((S.snap.balance - amt) * 100) / 100);
+  S.snap.log.unshift({ id: uid(), date: iso(today), amount: -amt, what });
+  S.snap.log = S.snap.log.slice(0, 40);
+}
+function snapDeposit(amt, what) {
+  S.snap.balance = Math.round((S.snap.balance + amt) * 100) / 100;
+  S.snap.log.unshift({ id: uid(), date: iso(today), amount: amt, what });
+  S.snap.log = S.snap.log.slice(0, 40);
+}
+// monthly benefits arrive on their day (catches up if the app wasn't opened that day)
+function snapAutoDeposit() {
+  if (!snapOn() || !S.snap.monthly || !S.snap.day) return false;
+  if (S.snap.lastDeposit === curMonth || today.getDate() < S.snap.day) return false;
+  S.snap.lastDeposit = curMonth;
+  snapDeposit(S.snap.monthly, "Monthly benefits");
+  return true;
+}
+function renderSnap() {
+  const on = snapOn();
+  $("snapOn").setAttribute("aria-pressed", on);
+  $("snapSet").hidden = !on; $("snapOffNote").hidden = on;
+  $("snapWrap").hidden = !on; $("gSnap").hidden = !on;
+  $("gAmt").placeholder = on ? "Trip total" : "Trip amount";
+  if (document.activeElement !== $("snapMonthly")) $("snapMonthly").value = S.snap.monthly || "";
+  if (document.activeElement !== $("snapDay")) $("snapDay").value = S.snap.day || "";
+  if (!on) return;
+  $("snapBal").textContent = fmt(S.snap.balance);
+  $("snapList").innerHTML = S.snap.log.slice(0, 6).map(l => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(l.what)}</div><div class="meta">${short(parse(l.date))}</div></div><span class="amt ${l.amount > 0 ? "pos" : ""}">${l.amount > 0 ? "+" : "−"}${fmt(Math.abs(l.amount))}</span></div>`).join("");
+  const nextDep = S.snap.monthly && S.snap.day ? (S.snap.lastDeposit === curMonth || today.getDate() >= S.snap.day ? new Date(today.getFullYear(), today.getMonth() + 1, S.snap.day) : new Date(today.getFullYear(), today.getMonth(), S.snap.day)) : null;
+  $("snapNote").textContent = (nextDep ? `Next ${fmt(S.snap.monthly)} arrives ${short(nextDep)}. ` : "Set your monthly benefit in Settings to add it automatically. ") + "Grocery trips paid with SNAP come out of this balance.";
+}
+$("snapOn").addEventListener("click", () => { S.snap.on = !snapOn(); snapAutoDeposit(); commit(S.snap.on ? "SNAP on" : "SNAP hidden"); });
+$("snapMonthly").addEventListener("input", e => { S.snap.monthly = num(e.target.value); save(); renderSnap(); });
+$("snapDay").addEventListener("change", e => { S.snap.day = Math.min(28, Math.max(0, parseInt(e.target.value) || 0)); if (snapAutoDeposit()) toast("Added this month's benefits"); commit(); });
+$("snapAddForm").addEventListener("submit", e => { e.preventDefault(); const a = num($("snapAddAmt").value); if (a > 0) { snapDeposit(a, "Added by you"); e.target.reset(); commit(`Added ${fmt(a)} to SNAP`); } });
+$("calcSnapBtn").addEventListener("click", () => { S.calc.useSnap = S.calc.useSnap === false; save(); renderCalcTotals(); });
+
+/* ---------- barcode scanner + product lookup + remembered prices ---------- */
+const storeKey = () => (S.calc.store || "").trim().toLowerCase();
+function rememberPrices() {
+  const st = storeKey() || "any";
+  S.calc.items.forEach(it => {
+    if (!it.code || !(num(it.price) > 0)) return;
+    const p = S.prices[it.code] ||= { name: it.name || "", food: it.type === "food", stores: {} };
+    if (it.name) p.name = it.name;
+    p.food = it.type === "food"; p.type = it.type;
+    p.stores[st] = { price: num(it.price), at: Date.now() };
+  });
+  const keys = Object.keys(S.prices);                 // keep the 400 most recent items
+  if (keys.length > 400) keys.sort((a, b) => Math.max(...Object.values(S.prices[a].stores).map(x => x.at)) - Math.max(...Object.values(S.prices[b].stores).map(x => x.at))).slice(0, keys.length - 400).forEach(k => delete S.prices[k]);
+}
+function knownPrice(code) {
+  const p = S.prices[code]; if (!p) return null;
+  const here = p.stores[storeKey() || "any"];
+  if (here) return { price: here.price, hint: "your last price here" };
+  const all = Object.entries(p.stores).sort((a, b) => b[1].at - a[1].at)[0];
+  return all ? { price: all[1].price, hint: `last paid at ${all[0] === "any" ? "a store" : all[0]}, check it` } : null;
+}
+async function lookupProduct(code) {
+  // 1) Open Food Facts (free food database)
+  try {
+    const r = await http("GET", `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,quantity,categories_tags`, { "User-Agent": "ShadowCoin/1.0 (Android)" });
+    const j = r.status === 200 ? JSON.parse(r.body) : null;
+    if (j && j.status === 1 && j.product && (j.product.product_name || j.product.brands)) {
+      const pr = j.product, cats = (pr.categories_tags || []).join(" ");
+      const brand = pr.brands ? pr.brands.split(",")[0].trim() : "", pn = pr.product_name || "";
+      const name = [pn.toLowerCase().startsWith(brand.toLowerCase()) ? "" : brand, pn, pr.quantity].filter(Boolean).join(" ").slice(0, 60);
+      return { name, food: !/alcoholic|beer|wine|spirit|tobacco|supplement|pet-food/i.test(cats), hot: /rotisserie|hot-dishes|hot-meals/i.test(cats + " " + name), price: null };
+    }
+  } catch (e) {}
+  // 2) UPCitemdb (any product; sometimes has online prices)
+  try {
+    const r = await http("GET", `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(code)}`, { "Accept": "application/json" });
+    const j = r.status === 200 ? JSON.parse(r.body) : null;
+    const it = j && j.items && j.items[0];
+    if (it) {
+      const store = storeKey(), offer = store && (it.offers || []).find(o => o.price > 0 && (o.merchant || "").toLowerCase().includes(store.split(" ")[0]));
+      return { name: [it.brand, it.title].filter(Boolean).join(" ").replace(/^(\S+) \1/i, "$1").slice(0, 60), food: /food|grocer|beverage|snack|candy|baby food|pantry/i.test(it.category || ""), price: offer ? offer.price : null, priceHint: offer ? `${offer.merchant} online price` : "" };
+    }
+  } catch (e) {}
+  return null;
+}
+$("calcScan").addEventListener("click", () => { try { window.Android.scanBarcode(); } catch (e) { toast("Scanning works in the Android app"); } });
+window.__scan = async (code, err) => {
+  if (!code) { if (err) toast(err); return; }
+  // reuse an empty last row, otherwise add one
+  let i = S.calc.items.length - 1;
+  if (i < 0 || num(S.calc.items[i].price) > 0 || S.calc.items[i].code) { S.calc.items.push({ price: "", qty: 1, type: "food" }); i = S.calc.items.length - 1; }
+  const it = S.calc.items[i];
+  // same item scanned again: bump the quantity instead
+  const dup = S.calc.items.findIndex((x, j) => j !== i && x.code === code);
+  if (dup >= 0) { S.calc.items.splice(i, 1); S.calc.items[dup].qty = (parseFloat(S.calc.items[dup].qty) || 1) + 1; save(); renderCalcRows(); toast("Added another"); return; }
+  it.code = code; it.name = "Looking up " + code + "…"; it.hint = "";
+  const known = knownPrice(code);
+  if (known) { it.price = known.price; it.hint = known.hint; it.name = S.prices[code].name || code; it.type = S.prices[code].type || (S.prices[code].food ? "food" : "other"); }
+  save(); renderCalcRows();
+  if (!known || !S.prices[code].name) {
+    const p = await lookupProduct(code);
+    if (p) { it.name = p.name || code; if (!known) { it.type = p.hot ? "hot" : p.food ? "food" : "other"; if (p.price) { it.price = p.price; it.hint = p.priceHint; } } }
+    else if (!known) it.name = "Item " + code;
+    if (!it.price) it.hint = "type the price once and it's remembered";
+    save(); renderCalcRows();
+  }
+  if (!num(it.price)) { const el = $("cp-" + S.calc.items.indexOf(it)); if (el) { el.focus(); } }
+};
+// remember a typed price for scanned items right away
+$("calcRows").addEventListener("change", e => { const i = e.target.dataset && e.target.dataset.ci; if (i != null && S.calc.items[+i] && S.calc.items[+i].code && e.target.dataset.f === "price") { rememberPrices(); save(); } });
+
+/* ---------- shopping list: plan at home, then shop with it ---------- */
+S.list ||= [];
+const priceByName = name => {
+  const key = Object.keys(S.prices).find(k => (S.prices[k].name || "").toLowerCase() === name.trim().toLowerCase());
+  return key ? { code: key, ...(knownPrice(key) || {}), type: S.prices[key].type || (S.prices[key].food ? "food" : "other") } : null;
+};
+function renderList() {
+  $("listScan").hidden = !(window.Android && window.Android.scanBarcode);
+  $("listKnown").innerHTML = [...new Set(Object.values(S.prices).map(p => p.name).filter(Boolean))].slice(0, 300).map(n => `<option value="${esc(n)}">`).join("");
+  $("listRows").innerHTML = S.list.length ? S.list.map((it, i) => `<div class="crow">
+      <div class="cname-row"><b>${esc(it.name || "Item")}</b>${it.deal ? `<span class="snap-chip">${dealLabel(it.deal)} · ${fmt(lineNet(it).net)}</span>` : ""}${it.hint ? " · " + esc(it.hint) : ""}</div>
+      <input data-li="${i}" data-f="price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Price" value="${it.price}" aria-label="${esc(it.name)} price">
+      <input data-li="${i}" data-f="qty" type="number" inputmode="decimal" step="1" min="0" value="${it.qty}" aria-label="${esc(it.name)} quantity">
+      <button class="tbtn ${it.type === "food" ? "food" : ""}" type="button" data-lt="${i}">${it.type === "food" ? (snapOn() ? "Food·EBT" : "Food") : it.type === "hot" ? "Hot food" : "Other"}</button>
+      <button class="dbtn ${it.deal ? "on" : ""}" type="button" data-ldeal="${i}" aria-label="Deal for ${esc(it.name)}">%</button>
+      <button class="del" type="button" data-ld="${i}" aria-label="Remove ${esc(it.name)}">×</button></div>`).join("")
+    : '<div class="empty">Nothing on your list yet.</div>';
+  renderListTot();
+}
+function renderListTot() {
+  const T = itemsTotals(S.list), M = money();
+  const after = M.left - Math.max(0, T.cash - M.gLeft);
+  const missing = S.list.filter(i => !(num(i.price) > 0)).length;
+  $("listTot").innerHTML = `
+    ${T.dealSaved ? `<div class="deal"><span>Deals</span><span class="num">−${fmt(T.dealSaved)}</span></div>` : ""}
+    <div><span>Estimated subtotal</span><span class="num">${fmt(T.sub)}</span></div>
+    <div><span>Tax</span><span class="num">${fmt(T.tax)}</span></div>
+    ${snapOn() && S.calc.useSnap !== false ? `<div class="snap"><span>SNAP pays (balance ${fmt(S.snap.balance)})</span><span class="num">−${fmt(T.snap)}</span></div>` : ""}
+    <div class="total"><span>${snapOn() ? "You pay" : "Total"} <span class="num">${fmt(snapOn() ? T.cash : T.total)}</span></span><span class="mini-left ${after >= 0 ? "pos" : "neg"}">Leftover ${fmt(after)}</span></div>
+    ${missing ? `<div><span>${missing} item${missing > 1 ? "s" : ""} without a price yet</span></div>` : ""}`;
+  $("listGo").disabled = !S.list.length;
+}
+$("openList").addEventListener("click", () => { renderList(); openSheet("listSheet"); });
+$("listName").addEventListener("change", () => { const k = priceByName($("listName").value); if (k && k.price && !$("listPrice").value) $("listPrice").value = k.price; });
+$("listForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const name = $("listName").value.trim(); if (!name) return;
+  const k = priceByName(name), typed = $("listPrice").value;
+  S.list.push({ name, price: typed || (k && k.price) || "", qty: 1, type: k ? k.type : "food", code: k ? k.code : "", hint: !typed && k && k.price ? k.hint : "" });
+  e.target.reset(); save(); renderList(); $("listName").focus();
+});
+$("listRows").addEventListener("input", e => { const i = e.target.dataset.li; if (i == null) return; S.list[+i][e.target.dataset.f] = e.target.value; save(); renderListTot(); });
+$("listRows").addEventListener("click", e => {
+  const t = e.target.closest("[data-lt],[data-ld],[data-ldeal]"); if (!t) return;
+  if (t.dataset.ldeal) { openDeal("list", +t.dataset.ldeal); return; }
+  if (t.dataset.lt) { const it = S.list[+t.dataset.lt]; it.type = it.type === "food" ? "hot" : it.type === "hot" ? "other" : "food"; }
+  if (t.dataset.ld) S.list.splice(+t.dataset.ld, 1);
+  save(); renderList();
+});
+$("listScan").addEventListener("click", () => { try { window.Android.scanBarcode(); } catch (e) {} });
+$("listClear").addEventListener("click", e => {
+  if (!e.target.dataset.armed) { e.target.dataset.armed = "1"; e.target.textContent = "Tap again"; setTimeout(() => { delete e.target.dataset.armed; e.target.textContent = "Clear"; }, 3000); return; }
+  S.list = []; save(); renderList(); e.target.textContent = "Clear"; delete e.target.dataset.armed;
+});
+$("listGo").addEventListener("click", () => {
+  S.calc.items = S.list.map(it => applyRemembered({ price: it.price, qty: it.qty, type: it.type, code: it.code || "", name: it.name, deal: it.deal || null, hint: "from your list" }));
+  save(); closeSheet("listSheet"); openCalc();
+  toast("Your list is in the calculator. Fix any prices as you shop.");
+});
+// scanning while the list is open adds to the list instead of the calculator
+const _scanToCalc = window.__scan;
+window.__scan = async (code, err) => {
+  if ($("listSheet").hidden) return _scanToCalc(code, err);
+  if (!code) { if (err) toast(err); return; }
+  const dup = S.list.find(x => x.code === code);
+  if (dup) { dup.qty = (parseFloat(dup.qty) || 1) + 1; save(); renderList(); toast("Added another"); return; }
+  const known = knownPrice(code), it = { code, name: (S.prices[code] && S.prices[code].name) || "Looking up " + code + "…", price: known ? known.price : "", qty: 1, type: S.prices[code] ? (S.prices[code].type || (S.prices[code].food ? "food" : "other")) : "food", hint: known ? known.hint : "" };
+  S.list.push(it); save(); renderList();
+  if (!S.prices[code] || !S.prices[code].name) {
+    const p = await lookupProduct(code);
+    it.name = p ? p.name || code : "Item " + code;
+    if (p && !known) { it.type = p.hot ? "hot" : p.food ? "food" : "other"; if (p.price) { it.price = p.price; it.hint = p.priceHint; } }
+    save(); renderList();
+  }
+};
+
+/* ---------- deals & coupons ---------- */
+S.deals ||= {}; S.calc.coupons ||= [];
+Object.keys(S.deals).forEach(k => { if (S.deals[k].until < iso(today)) delete S.deals[k]; });   // drop expired deals
+const canRemember = it => !!(it.code || (it.name || "").trim());
+const dealKey = it => canRemember(it) ? (it.code ? it.code : "n:" + it.name.trim().toLowerCase()) + "|" + (storeKey() || "any") : "";
+/** Puts a remembered, still-valid deal on an item (same item, same store). */
+function applyRemembered(it) {
+  if (it.deal || (!it.code && !it.name)) return it;
+  const d = S.deals[dealKey(it)];
+  if (d && d.until >= iso(today)) { it.deal = d.deal; it.hint = (it.hint ? it.hint + " · " : "") + "deal until " + short(parse(d.until)); }
+  return it;
+}
+let dealTarget = null, dealKind = "off";
+function openDeal(where, i) {
+  const it = (where === "list" ? S.list : S.calc.items)[i]; if (!it) return;
+  dealTarget = { where, i };
+  const d = it.deal || { kind: "off", a: "", b: "" };
+  dealKind = d.kind;
+  $("dealA").value = d.a ?? ""; $("dealB").value = d.b ?? "";
+  const rem = canRemember(it) && S.deals[dealKey(it)];
+  $("dealUntil").value = rem ? rem.until : "";
+  $("dealUntil").disabled = !canRemember(it);
+  $("dealUntil").previousElementSibling.textContent = canRemember(it) ? "Remember this deal until (optional)" : "Scan or name the item to remember its deal";
+  $("dealTitle").textContent = "Deal for " + (it.name || "this item");
+  $("dealRemove").hidden = !it.deal;
+  dealForm(); openSheet("dealSheet");
+}
+function dealForm() {
+  document.querySelectorAll("#dealKinds [data-dk]").forEach(b => b.setAttribute("aria-pressed", b.dataset.dk === dealKind));
+  $("dealAF").hidden = dealKind === "bogo"; $("dealBF").hidden = dealKind !== "multi";
+  $("dealALbl").textContent = dealKind === "off" ? "Amount off each" : dealKind === "pct" ? "Percent off" : "How many";
+  $("dealA").step = dealKind === "multi" ? "1" : "0.01";
+  const it = dealTarget && (dealTarget.where === "list" ? S.list : S.calc.items)[dealTarget.i];
+  if (!it) return;
+  const tmp = { ...it, deal: { kind: dealKind, a: $("dealA").value, b: $("dealB").value } }, L = lineNet(tmp);
+  $("dealPreview").textContent = num(it.price) ? `${fmt(L.full)} → ${fmt(L.net)} (you save ${fmt(L.full - L.net)}).${dealKind === "bogo" ? " Set the quantity to how many you're buying." : ""}` : "Add the item's price to see the savings.";
+}
+$("dealKinds").addEventListener("click", e => { const b = e.target.closest("[data-dk]"); if (b) { dealKind = b.dataset.dk; dealForm(); } });
+["dealA", "dealB"].forEach(id => $(id).addEventListener("input", dealForm));
+$("dealSave").addEventListener("click", () => {
+  const list = dealTarget.where === "list" ? S.list : S.calc.items, it = list[dealTarget.i];
+  it.deal = { kind: dealKind, a: $("dealA").value, b: $("dealB").value };
+  const until = canRemember(it) ? $("dealUntil").value : "", key = dealKey(it);
+  if (key) { if (until && until >= iso(today)) S.deals[key] = { deal: it.deal, until }; else delete S.deals[key]; }
+  save(); closeSheet("dealSheet");
+  if (dealTarget.where === "list") renderList(); else renderCalcRows();
+  toast(until ? "Deal saved until " + short(parse(until)) : "Deal added");
+});
+$("dealRemove").addEventListener("click", () => {
+  const list = dealTarget.where === "list" ? S.list : S.calc.items, it = list[dealTarget.i];
+  if (dealKey(it)) delete S.deals[dealKey(it)]; it.deal = null;
+  save(); closeSheet("dealSheet"); if (dealTarget.where === "list") renderList(); else renderCalcRows();
+});
+function renderCoupons() {
+  $("couponCount").textContent = S.calc.coupons.length ? `(${S.calc.coupons.length}, −${fmt(S.calc.coupons.reduce((a, c) => a + num(c.amount), 0))})` : "";
+  $("couponList").innerHTML = S.calc.coupons.map((c, i) => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(c.name || "Coupon")}</div></div><div class="amt-col"><span class="amt">−${fmt(num(c.amount))}</span><button class="del" type="button" data-cpn="${i}" aria-label="Remove coupon">×</button></div></div>`).join("");
+}
+$("couponForm").addEventListener("submit", e => { e.preventDefault(); S.calc.coupons.push({ name: $("couponName").value.trim(), amount: num($("couponAmt").value) }); e.target.reset(); save(); renderCoupons(); renderCalcTotals(); });
+$("couponList").addEventListener("click", e => { const b = e.target.closest("[data-cpn]"); if (b) { S.calc.coupons.splice(+b.dataset.cpn, 1); save(); renderCoupons(); renderCalcTotals(); } });
+const _renderCalcRows = renderCalcRows;
+renderCalcRows = function () { _renderCalcRows(); renderCoupons(); };
+function renderSaved() {
+  const saved = S.groceries.filter(g => g.month === curMonth).reduce((a, g) => a + (g.saved || 0), 0);
+  $("gSavedRow").hidden = saved < 0.005; $("gSaved").textContent = fmt(saved);
+}
+// remembered deals apply when items are scanned, added to the list, or moved into the calculator
+const _scanDeals = window.__scan;
+window.__scan = async (code, err) => {
+  await _scanDeals(code, err);
+  const list = $("listSheet").hidden ? S.calc.items : S.list, it = list.find(x => x.code === code);
+  if (it && !it.deal) { applyRemembered(it); if (it.deal) { save(); if ($("listSheet").hidden) renderCalcRows(); else renderList(); } }
+};
+$("listForm").addEventListener("submit", () => { const it = S.list[S.list.length - 1]; if (it && !it.deal) { applyRemembered(it); if (it.deal) { save(); renderList(); } } });
+$("cStore").addEventListener("change", () => { S.calc.items.forEach(applyRemembered); save(); renderCalcRows(); });
+
+/* ---------- Kroger live prices & sales (the user's own free API key) ---------- */
+S.kroger ||= { id: "", secret: "", zip: "", loc: "", locName: "", token: "", exp: 0 };
+const KROGER_STORES = /kroger|ralphs|fred ?meyer|king soopers|fry'?s|smith'?s|dillons|\bqfc\b|harris teeter|mariano|pick ?'?n ?'?save|food 4 less|foods co|baker'?s|city market|gerbes|jay ?c\b|pay ?less|metro market|ruler/i;
+const krogerSet = () => !!(S.kroger.id && S.kroger.secret && S.kroger.loc);
+const krogerReady = () => krogerSet() && KROGER_STORES.test(S.calc.store || "");
+async function krogerToken() {
+  if (S.kroger.token && S.kroger.exp > Date.now() + 60e3) return S.kroger.token;
+  const r = await http("POST", "https://api.kroger.com/v1/connect/oauth2/token",
+    { "Authorization": "Basic " + btoa(S.kroger.id.trim() + ":" + S.kroger.secret.trim()), "Content-Type": "application/x-www-form-urlencoded" },
+    "grant_type=client_credentials&scope=product.compact");
+  if (r.status !== 200) throw new Error(r.status === 401 || r.status === 400 ? "Kroger didn't accept the Client ID or Secret. Check them in Settings." : `Couldn't reach Kroger (${r.status || "no connection"}).`);
+  const j = JSON.parse(r.body);
+  S.kroger.token = j.access_token; S.kroger.exp = Date.now() + (j.expires_in || 1800) * 1000; save();
+  return S.kroger.token;
+}
+async function krogerGet(path) {
+  const t = await krogerToken();
+  const r = await http("GET", "https://api.kroger.com" + path, { "Authorization": "Bearer " + t, "Accept": "application/json" });
+  if (r.status === 401) { S.kroger.token = ""; return krogerGet(path); }
+  return r.status === 200 ? JSON.parse(r.body) : null;
+}
+// Kroger product IDs are the UPC without its check digit, padded to 13 digits
+const krogerIds = code => { const c = String(code).replace(/\D/g, ""); return [...new Set([c.slice(0, -1).padStart(13, "0"), c.padStart(13, "0")])]; };
+function krogerItem(p) {
+  const it = (p.items || [])[0] || {}, pr = it.price || {};
+  const regular = num(pr.regular), promo = num(pr.promo);
+  return { name: [p.brand && !(p.description || "").toLowerCase().startsWith(p.brand.toLowerCase()) ? p.brand : "", p.description, it.size].filter(Boolean).join(" ").slice(0, 60), regular, promo: promo > 0 && promo < regular ? promo : 0, upc: p.upc || p.productId };
+}
+async function krogerByUpc(code) {
+  for (const id of krogerIds(code)) {
+    const j = await krogerGet(`/v1/products/${id}?filter.locationId=${encodeURIComponent(S.kroger.loc)}`).catch(() => null);
+    if (j && j.data) return krogerItem(j.data);
+  }
+  return null;
+}
+function renderKroger() {
+  const k = S.kroger, a = document.activeElement;
+  if (a !== $("kgId")) $("kgId").value = k.id; if (a !== $("kgSecret")) $("kgSecret").value = k.secret; if (a !== $("kgZip")) $("kgZip").value = k.zip;
+  $("kgLocF").hidden = !k.loc;
+  if (k.loc && !$("kgLoc").options.length) $("kgLoc").innerHTML = `<option value="${esc(k.loc)}">${esc(k.locName || k.loc)}</option>`;
+  $("kgNote").textContent = krogerSet() ? `On. When your calculator store is a Kroger store, scanned items get ${k.locName || "your store"}'s price and sales.` : k.id && k.secret ? "Enter your ZIP and tap Find my store." : "";
+  $("kgSearch").hidden = !krogerSet();
+}
+$("kgOpen").addEventListener("click", () => { try { window.Android.openUrl("https://developer.kroger.com/"); } catch (e) { window.open("https://developer.kroger.com/", "_blank"); } });
+["kgId", "kgSecret", "kgZip"].forEach(id => $(id).addEventListener("input", e => { S.kroger[{ kgId: "id", kgSecret: "secret", kgZip: "zip" }[id]] = e.target.value.trim(); if (id !== "kgZip") { S.kroger.token = ""; } save(); }));
+$("kgFind").addEventListener("click", async () => {
+  if (!S.kroger.id || !S.kroger.secret) { toast("Paste your Client ID and Secret first"); return; }
+  if (!/^\d{5}$/.test(S.kroger.zip)) { toast("Enter a 5-digit ZIP code"); return; }
+  $("kgFind").disabled = true; $("kgFind").textContent = "Finding…";
+  try {
+    const j = await krogerGet(`/v1/locations?filter.zipCode.near=${S.kroger.zip}&filter.limit=10`);
+    const locs = (j && j.data) || [];
+    if (!locs.length) throw new Error("No Kroger stores found near that ZIP.");
+    $("kgLoc").innerHTML = locs.map(l => `<option value="${esc(l.locationId)}">${esc(l.name || l.chain)} · ${esc((l.address && l.address.addressLine1) || "")}</option>`).join("");
+    $("kgLoc").value = S.kroger.loc && locs.some(l => l.locationId === S.kroger.loc) ? S.kroger.loc : locs[0].locationId;
+    S.kroger.loc = $("kgLoc").value; S.kroger.locName = $("kgLoc").selectedOptions[0].textContent.split(" · ")[0];
+    $("kgLocF").hidden = false; save(); renderKroger(); toast("Kroger prices on");
+  } catch (e) { toast(e.message); }
+  $("kgFind").disabled = false; $("kgFind").textContent = "Find my store";
+});
+$("kgLoc").addEventListener("change", e => { S.kroger.loc = e.target.value; S.kroger.locName = e.target.selectedOptions[0].textContent.split(" · ")[0]; save(); renderKroger(); });
+// scanning at a Kroger store: use the store's real price, and its sale as a deal
+const _scanKroger = window.__scan;
+window.__scan = async (code, err) => {
+  await _scanKroger(code, err);
+  if (!code || !krogerReady()) return;
+  const list = $("listSheet").hidden ? S.calc.items : S.list, it = list.find(x => x.code === code);
+  if (!it) return;
+  const k = await krogerByUpc(code).catch(() => null);
+  if (!k || !k.regular) return;
+  if (k.name) it.name = k.name;
+  it.price = k.regular; it.hint = (S.kroger.locName || "Kroger") + " price";
+  if (k.promo) { it.deal = { kind: "off", a: Math.round((k.regular - k.promo) * 100) / 100, b: "" }; it.hint = `on sale at ${S.kroger.locName || "Kroger"}`; }
+  save(); if ($("listSheet").hidden) renderCalcRows(); else renderList();
+};
+// shopping list: search the store's prices by name
+$("kgSearch").addEventListener("click", async () => {
+  const term = $("listName").value.trim(); if (!term) { toast("Type what you're looking for first"); $("listName").focus(); return; }
+  $("kgResults").innerHTML = '<div class="empty">Searching…</div>';
+  try {
+    const j = await krogerGet(`/v1/products?filter.term=${encodeURIComponent(term)}&filter.locationId=${encodeURIComponent(S.kroger.loc)}&filter.limit=8`);
+    const items = ((j && j.data) || []).map(krogerItem).filter(x => x.regular);
+    window.__kg = items;
+    $("kgResults").innerHTML = items.length ? items.map((x, i) => `<button class="item" type="button" data-kg="${i}" style="text-align:left;width:100%;cursor:pointer"><span></span><div><div class="name" style="font-weight:500">${esc(x.name)}</div><div class="meta">${x.promo ? `<span style="color:var(--warn)">Sale ${fmt(x.promo)}</span> · was ${fmt(x.regular)}` : fmt(x.regular)}</div></div><span class="amt">+</span></button>`).join("") : '<div class="empty">Nothing found at your store.</div>';
+  } catch (e) { $("kgResults").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+});
+$("kgResults").addEventListener("click", e => {
+  const b = e.target.closest("[data-kg]"); if (!b) return;
+  const x = window.__kg[+b.dataset.kg];
+  S.list.push({ name: x.name, price: x.regular, qty: 1, type: "food", code: String(x.upc || ""), hint: x.promo ? "on sale" : "Kroger price", deal: x.promo ? { kind: "off", a: Math.round((x.regular - x.promo) * 100) / 100, b: "" } : null });
+  $("kgResults").innerHTML = ""; $("listName").value = ""; save(); renderList(); toast("Added");
+});
+
 /* ---------- phone back button: close the top screen, then go to Overview, then leave ---------- */
 window.__back = () => {
   if (!$("setupSheet").hidden) return true;                       // finish or skip setup first
@@ -2318,17 +2832,29 @@ renderSummary = function () {
   if (S.savings > 0.004) $("math").insertAdjacentHTML("beforeend", `<div class="sub"><span>Savings (kept separate)</span><span class="num" style="color:var(--muted)">${fmt(S.savings)}</span></div>`);
   renderCover();
 };
+/** Fills in anything missing (fresh start, restore, older data) so no screen breaks. */
+function ensureState() {
+  S.snap ||= { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }; S.snap.log ||= [];
+  S.prices ||= {}; S.deals ||= {}; S.list ||= []; S.notif ||= { recent: [] };
+  S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= []; S.calc.coupons ||= [];
+  S.kroger ||= { id: "", secret: "", zip: "", loc: "", locName: "", token: "", exp: 0 };
+  S.savings ??= 0; S.payback ??= null;
+}
 const _render = render;
 render = function () {
+  ensureState();
   _render();
   if (document.activeElement !== $("savingsIn")) $("savingsIn").value = S.savings || "";
   const fromBank = savingsAccount();
   $("savingsIn").disabled = !!fromBank;
   $("savingsIn").title = fromBank ? "Filled in from " + fromBank.name : "";
   document.querySelector('label[for="savingsIn"]').textContent = fromBank ? `Savings (from ${fromBank.name}, kept separate)` : "Savings (optional, kept separate)";
-  renderPayback(); renderTrends(); renderCal(); renderThemes(); renderIcons(); renderImage(); renderLock(); renderBackup();
+  renderPayback(); renderTrends(); renderCal(); renderThemes(); renderIcons(); renderImage(); renderLock(); renderBackup(); renderSnap(); renderSaved(); renderKroger();
+  $("calcScan").hidden = !(window.Android && window.Android.scanBarcode);
 };
 
+if (snapAutoDeposit()) { save(); setTimeout(() => toast("This month's SNAP benefits were added"), 1500); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && snapAutoDeposit()) { commit("This month's SNAP benefits were added"); } });
 render();
 syncReminders();
 if (!S.setupDone && S.sample) { renderSetup(); openSheet("setupSheet"); S.seenVer = appVer(); }

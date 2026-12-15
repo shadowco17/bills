@@ -45,3 +45,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    // Google's barcode scanner screen (uses Play services; no camera permission needed)
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+}
