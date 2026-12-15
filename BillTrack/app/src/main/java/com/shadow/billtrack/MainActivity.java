@@ -26,10 +26,12 @@ import android.net.Uri;
 import android.os.CancellationSignal;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.window.OnBackInvokedDispatcher;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -91,6 +93,21 @@ public class MainActivity extends Activity {
         root.addView(web);
         lockView = buildLockView();
         root.addView(lockView);
+        root.setBackgroundColor(0xFF040807);
+        // Android 15+ draws the app behind the status bar, navigation bar and keyboard, so keep the content clear of them
+        if (Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets in = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(in.left, in.top, in.right, in.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        // Android 16 no longer calls onBackPressed
+        if (Build.VERSION.SDK_INT >= 36) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> handleBack(() -> moveTaskToBack(true)));
+        }
         setContentView(root);
         if (lockOn(this)) lockNow(); else lockView.setVisibility(View.GONE);
         if (state != null) web.restoreState(state);
@@ -209,9 +226,13 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (locked || web == null || !pageReady) { super.onBackPressed(); return; }
+        handleBack(() -> MainActivity.super.onBackPressed());
+    }
+
+    private void handleBack(Runnable leave) {
+        if (locked || web == null || !pageReady) { leave.run(); return; }
         web.evaluateJavascript("window.__back ? window.__back() : false", v -> {
-            if (!"true".equals(v)) MainActivity.super.onBackPressed();
+            if (!"true".equals(v)) leave.run();
         });
     }
 

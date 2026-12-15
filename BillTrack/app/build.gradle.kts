@@ -8,12 +8,12 @@ plugins { id("com.android.application") }
 
 android {
     namespace = "com.shadow.billtrack"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.shadow.billtrack"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = verCode
         versionName = "1.$buildNum"
     }
