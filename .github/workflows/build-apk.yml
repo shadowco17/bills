@@ -27,10 +27,19 @@ jobs:
           gradle-version: "8.13"
       - name: Restore signing key
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}   # password:base64 of the key file
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then echo "The KEYSTORE_B64 secret is missing. Add it in Settings > Secrets and variables > Actions."; exit 1; fi
-          echo "$KEYSTORE_B64" | base64 -d > app/billtrack.keystore
+          if [ -z "$SIGNING_KEY" ]; then echo "The SIGNING_KEY secret is missing. Add it in Settings > Secrets and variables > Actions."; exit 1; fi
+          SIGNING_KEY="$(printf '%s' "$SIGNING_KEY" | tr -d '[:space:]')"
+          export KEY_PASS="${SIGNING_KEY%%:*}"
+          echo "::add-mask::$KEY_PASS"
+          printf '%s' "${SIGNING_KEY#*:}" | base64 -d > "$RUNNER_TEMP/new.jks"
+          # working copy for this build only, with the password build.gradle.kts expects
+          rm -f app/billtrack.keystore
+          keytool -importkeystore -noprompt -srckeystore "$RUNNER_TEMP/new.jks" -srcstoretype PKCS12 -srcstorepass:env KEY_PASS -srcalias billtrack \
+            -destkeystore app/billtrack.keystore -deststoretype PKCS12 -deststorepass billtrack -destalias billtrack
+          rm -f "$RUNNER_TEMP/new.jks"
+          keytool -list -keystore app/billtrack.keystore -storepass billtrack -alias billtrack >/dev/null
       - name: Build
         run: gradle assembleGithubRelease bundlePlayRelease -PbuildNum=${{ github.run_number }}
       - name: Rename
