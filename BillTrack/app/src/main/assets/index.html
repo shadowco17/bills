@@ -162,6 +162,13 @@ form.add > * { min-width: 0; }
 .crow input { padding: 8px 10px; font-family: var(--f-num); }
 .tbtn { border-radius: 8px; padding: 7px 9px; font: 600 12px var(--f-body); cursor: pointer; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); min-width: 58px; }
 .tbtn.food { color: var(--teal); border-color: var(--teal-deep); }
+.cname-row { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-top: -2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cname-row b { color: var(--fg); font-weight: 500; }
+.snap-chip { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--teal) 16%, transparent); color: var(--teal); margin-left: 6px; }
+.ctot .snap { color: var(--teal); }
+.snap-big { font-family: var(--f-num); font-size: 26px; font-weight: 600; color: var(--teal); }
+.scan-btn { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.scan-btn svg { width: 18px; height: 18px; }
 .ctot { display: grid; gap: 6px; padding: 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .ctot div { display: flex; justify-content: space-between; gap: 10px; }
 .ctot .total { align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); color: var(--fg); }
@@ -344,6 +351,18 @@ form.add > * { min-width: 0; }
   </section>
 
   <section id="spend" hidden>
+    <div id="snapWrap" hidden>
+      <h2>Food stamps (SNAP / EBT)</h2>
+      <div class="card">
+        <div class="split"><span>Balance</span><span class="snap-big" id="snapBal">$0.00</span></div>
+        <form class="row" id="snapAddForm">
+          <input id="snapAddAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Add benefits" required aria-label="Add SNAP benefits">
+          <button class="btn" type="submit">Add</button>
+        </form>
+        <div class="list" id="snapList"></div>
+        <p class="note" id="snapNote"></p>
+      </div>
+    </div>
     <div class="sec-head">
       <h2>Groceries this month</h2>
       <button class="icon-btn" id="openCalc" type="button" aria-label="Shopping calculator">
@@ -355,6 +374,7 @@ form.add > * { min-width: 0; }
       <div id="groceryFull"></div>
       <form class="row" id="gForm">
         <input id="gAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Trip amount" required aria-label="Trip amount">
+        <input id="gSnap" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Paid w/ SNAP" aria-label="Part paid with SNAP" hidden style="max-width:130px">
         <button class="btn" type="submit">Log trip</button>
       </form>
       <div class="list" id="gList"></div>
@@ -426,6 +446,18 @@ form.add > * { min-width: 0; }
         <div class="field full"><label for="savingsIn">Savings (optional, kept separate)</label><input id="savingsIn" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 500"></div>
       </div>
       <p class="note">Savings don't count toward your balance. If you'd end up short before payday, Shadow Coin offers to cover it from savings and plans how to pay it back.</p>
+    </div>
+    <div class="group" id="snapGroup">
+      <h2>Food stamps (SNAP / EBT)</h2>
+      <div class="upd-row"><span>I use SNAP / EBT</span><button class="check" id="snapOn" type="button" aria-pressed="false" aria-label="I use SNAP"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+      <div id="snapSet" hidden style="display:grid;gap:10px">
+        <div class="grid2">
+          <div class="field"><label for="snapMonthly">Monthly benefit (optional)</label><input id="snapMonthly" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 291"></div>
+          <div class="field"><label for="snapDay">Arrives on day</label><input id="snapDay" type="number" inputmode="numeric" min="1" max="28" placeholder="e.g. 5"></div>
+        </div>
+        <p class="note">With a monthly amount and day, Shadow Coin adds your benefits on that day each month. Food paid with SNAP isn't taxed, like at the register, and your grocery budget only counts against your leftover for the part SNAP can't cover.</p>
+      </div>
+      <p class="note" id="snapOffNote">Turn this on to track your EBT balance and use it in the shopping calculator. When it's off, all SNAP options are hidden.</p>
     </div>
     <div class="group" id="remindWrap">
       <h2>Reminders</h2>
@@ -548,7 +580,8 @@ form.add > * { min-width: 0; }
     <p class="note">Picking a state fills in its statewide rates. Add your city or county rate on top, and check a receipt once to dial it in.</p>
     <datalist id="storeList"><option value="Walmart"><option value="Kroger"><option value="Aldi"><option value="H-E-B"><option value="Costco"><option value="Target"><option value="Sam's Club"><option value="Publix"><option value="Meijer"><option value="Whole Foods"><option value="Trader Joe's"><option value="Dollar General"></datalist>
     <form id="calcForm" novalidate style="display:grid"><div class="list" id="calcRows"></div><button type="submit" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">Next</button></form>
-    <button class="btn ghost" id="calcAdd" type="button">+ Add item</button>
+    <div class="row"><button class="btn ghost" id="calcAdd" type="button" style="flex:1">+ Add item</button><button class="btn ghost scan-btn" id="calcScan" type="button" hidden style="flex:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scan barcode</button></div>
+    <div class="upd-row" id="calcSnapRow" hidden><span>Pay food with SNAP first</span><button class="check" id="calcSnapBtn" type="button" aria-pressed="true" aria-label="Pay food with SNAP first"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
     <div class="ctot" id="calcTot"></div>
     <div class="row">
       <button class="btn" id="calcLog" type="button" style="flex:1">Log as grocery trip</button>
@@ -709,7 +742,8 @@ function blankState(keep) {
   return { sample: false, balance: 0, payFreq: keep?.payFreq || "biweekly", payAnchor: keep?.payAnchor || "", remindTime: keep?.remindTime || "09:00",
     groceryBudget: 0, gasBudget: 0, month: curMonth, bills: [], groceries: [], gas: [], plans: [], inbox: [],
     stations: keep?.stations || [], income: [], hist: {}, payAmt: keep?.payAmt || 0, gasStation: keep?.gasStation || "",
-    calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null, sfGuideDone: !!keep?.sfGuideDone, notif: keep?.notif || { recent: [] } };
+    calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null, sfGuideDone: !!keep?.sfGuideDone, notif: keep?.notif || { recent: [] },
+    snap: keep?.snap ? { ...keep.snap, log: [] } : { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }, prices: keep?.prices || {} };
 }
 function sampleState() {
   const s = blankState();
@@ -762,6 +796,8 @@ if (!S) {
 }
 S.gas ||= []; S.inbox ||= []; S.gasBudget ??= 0; S.remindTime ||= "09:00";
 S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= [];
+S.snap ||= { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }; S.snap.log ||= []; S.prices ||= {}; S.calc.useSnap ??= true;
+const snapOn = () => !!(S.snap && S.snap.on);
 S.notif ||= { recent: [] }; S.stations ||= []; S.income ||= []; S.hist ||= {}; S.payAmt ??= 0; S.gasStation ??= "";
 
 var syncT;
@@ -860,12 +896,14 @@ function money() {
   const due = items.filter(counted);
   const billsDue = due.reduce((a,it)=>a+it.amt,0);
   const extraUsed = due.reduce((a,it)=>a + (it.amt - it.b.amount), 0);
-  const gSpent = spentThisMonth(S.groceries), gLeft = Math.max(0, S.groceryBudget - gSpent);
+  const gSpent = spentThisMonth(S.groceries), gBudgetLeft = Math.max(0, S.groceryBudget - gSpent);
+  const gSnap = snapOn() ? Math.min(gBudgetLeft, Math.max(0, S.snap.balance)) : 0;   // SNAP covers this part of the budget
+  const gLeft = gBudgetLeft - gSnap;
   const gasSpent = spentThisMonth(S.gas), gasLeft = Math.max(0, S.gasBudget - gasSpent);
   let saveAmt = 0, nowAmt = 0;
   S.plans.forEach(p => { const r = planInfo(p).reserved; if (p.mode === "now" || !p.due) nowAmt += r; else saveAmt += r; });
   const left = S.balance - billsDue - gLeft - gasLeft - saveAmt - nowAmt;
-  return { items, billsDue, extraUsed, gSpent, gLeft, gasSpent, gasLeft, saveAmt, nowAmt, left };
+  return { items, billsDue, extraUsed, gSpent, gLeft, gSnap, gasSpent, gasLeft, saveAmt, nowAmt, left };
 }
 
 /* ---------- reminders: 7 days / 3 days / day-of / 7 days late for unpaid bills, plus paydays ---------- */
@@ -1150,7 +1188,8 @@ function renderSummary() {
     <div><span>Balance</span><span class="num">${fmt(S.balance)}</span></div>
     <div><span>Unpaid bills before payday</span><span class="num">−${fmt(M.billsDue)}</span></div>
     ${Math.abs(M.extraUsed) >= 0.005 ? `<div class="sub"><span>${M.extraUsed > 0 ? "includes extra over usual" : "includes savings vs usual"}</span><span class="num">${M.extraUsed > 0 ? "+" : "−"}${fmt(Math.abs(M.extraUsed))}</span></div>` : ""}
-    <div><span>Grocery budget left</span><span class="num">−${fmt(M.gLeft)}</span></div>
+    <div><span>Grocery budget left${M.gSnap ? " (after SNAP)" : ""}</span><span class="num">−${fmt(M.gLeft)}</span></div>
+    ${M.gSnap ? `<div class="sub"><span>SNAP covers</span><span class="num" style="color:var(--teal)">${fmt(M.gSnap)}</span></div>` : ""}
     <div><span>Gas budget left</span><span class="num">−${fmt(M.gasLeft)}</span></div>
     ${M.saveAmt ? `<div><span>Set aside for planned buys</span><span class="num">−${fmt(M.saveAmt)}</span></div>` : ""}
     ${M.nowAmt ? `<div><span>Buying now</span><span class="num">−${fmt(M.nowAmt)}</span></div>` : ""}`;
@@ -1197,7 +1236,7 @@ function renderLists() {
       </div></div>`).join("");
 
   const gs = S.groceries.filter(g => g.month === curMonth).slice().reverse();
-  $("gList").innerHTML = gs.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.store || "Groceries")}</div><div class="meta">${short(parse(g.date))}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete trip" data-delg="${g.id}">×</button></div></div>`).join("");
+  $("gList").innerHTML = gs.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.store || "Groceries")}</div><div class="meta">${short(parse(g.date))}${g.snap && snapOn() ? ` · <span style="color:var(--teal)">${fmt(g.snap)} SNAP</span>` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete trip" data-delg="${g.id}">×</button></div></div>`).join("");
   const gas = S.gas.filter(g => g.month === curMonth).slice().reverse();
   $("gasList").innerHTML = gas.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.station || "Gas")}</div><div class="meta">${short(parse(g.date))}${g.gallons ? ` · ${g.gallons} gal · ${fmt(g.amount / g.gallons)}/gal` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete fill-up" data-delgas="${g.id}">×</button></div></div>`).join("");
 
@@ -1460,7 +1499,11 @@ document.addEventListener("click", e => {
     commit(b.name + (i < 0 ? " paid" : " unpaid"));
   }
   if (t.dataset.edit) openBillSheet(t.dataset.edit);
-  if (t.dataset.delg) { S.groceries = S.groceries.filter(x => x.id !== t.dataset.delg); commit("Trip removed"); }
+  if (t.dataset.delg) {
+    const g = S.groceries.find(x => x.id === t.dataset.delg);
+    if (g && g.snap && snapOn()) { S.snap.balance = Math.round((S.snap.balance + g.snap) * 100) / 100; S.snap.log.unshift({ id: uid(), date: iso(today), amount: g.snap, what: "Trip removed, SNAP put back" }); }
+    S.groceries = S.groceries.filter(x => x.id !== t.dataset.delg); commit("Trip removed");
+  }
   if (t.dataset.delgas) { S.gas = S.gas.filter(x => x.id !== t.dataset.delgas); commit("Fill-up removed"); }
   if (t.dataset.delp) { S.plans = S.plans.filter(x => x.id !== t.dataset.delp); commit("Removed from plan"); }
   if (t.dataset.nowp) { const p = S.plans.find(x => x.id === t.dataset.nowp); p.mode = "now"; commit(p.name + " counted now"); }
@@ -1556,8 +1599,10 @@ $("bDelete").addEventListener("click", e => {
 /* ---------- groceries, gas ---------- */
 $("gForm").addEventListener("submit", e => {
   e.preventDefault();
-  S.groceries.push({ id: uid(), amount: num($("gAmt").value), month: curMonth, date: iso(today), store: "" });
-  e.target.reset(); commit("Trip logged");
+  const amt = num($("gAmt").value), sn = snapOn() ? Math.min(amt, num($("gSnap").value)) : 0;
+  S.groceries.push({ id: uid(), amount: amt, snap: sn, month: curMonth, date: iso(today), store: "" });
+  if (sn) snapSpend(sn, "Groceries");
+  e.target.reset(); commit("Trip logged" + (sn ? ` (${fmt(sn)} SNAP)` : ""));
 });
 $("gasForm").addEventListener("submit", e => {
   e.preventDefault();
@@ -1609,27 +1654,37 @@ $("cmpFull").addEventListener("click", () => { cmpMode = "full"; renderCompare()
 /* ---------- shopping calculator ---------- */
 $("cState").innerHTML = '<option value="">Pick your state</option>' + Object.entries(STATES).sort((a, b) => a[1][0].localeCompare(b[1][0])).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join("");
 function calcTotals() {
-  let sub = 0, tax = 0, count = 0;
-  S.calc.items.forEach(it => { const q = parseFloat(it.qty) || 0, line = num(it.price) * q; if (num(it.price) > 0) count += q; sub += line; tax += line * ((it.type === "food" ? S.calc.food : S.calc.other) || 0) / 100; });
-  tax = Math.round(tax * 100) / 100;
-  return { sub, tax, total: sub + tax, count: Math.round(count * 100) / 100 };
+  let food = 0, other = 0, count = 0;
+  S.calc.items.forEach(it => { const q = parseFloat(it.qty) || 0, line = num(it.price) * q; if (num(it.price) > 0) count += q; if (it.type === "food") food += line; else other += line; });
+  const sub = food + other;
+  // SNAP pays for eligible food first, and stores don't charge sales tax on the SNAP part
+  const snap = snapOn() && S.calc.useSnap !== false ? Math.round(Math.min(food, Math.max(0, S.snap.balance)) * 100) / 100 : 0;
+  const tax = Math.round((((food - snap) * (S.calc.food || 0)) + (other * (S.calc.other || 0))) / 100 * 100) / 100;
+  const total = sub + tax;
+  return { sub, tax, total, snap, cash: Math.round((total - snap) * 100) / 100, food, count: Math.round(count * 100) / 100 };
 }
 function renderCalcRows() {
   $("calcRows").innerHTML = S.calc.items.length ? S.calc.items.map((it, i) => `<div class="crow">
+      ${it.name ? `<div class="cname-row"><b>${esc(it.name)}</b>${it.hint ? " · " + esc(it.hint) : ""}</div>` : ""}
       <input id="cp-${i}" data-ci="${i}" data-f="price" type="number" inputmode="decimal" enterkeyhint="next" step="0.01" min="0" placeholder="Price" value="${it.price}" aria-label="Item ${i + 1} price">
       <input id="cq-${i}" data-ci="${i}" data-f="qty" type="number" inputmode="decimal" enterkeyhint="next" step="1" min="0" value="${it.qty}" aria-label="Item ${i + 1} quantity">
-      <button class="tbtn ${it.type === "food" ? "food" : ""}" type="button" data-ct="${i}" aria-label="Item ${i + 1} tax type">${it.type === "food" ? "Food" : "Other"}</button>
+      <button class="tbtn ${it.type === "food" ? "food" : ""}" type="button" data-ct="${i}" aria-label="Item ${i + 1} tax type">${it.type === "food" ? (snapOn() ? "Food·EBT" : "Food") : "Other"}</button>
       <button class="del" type="button" data-cd="${i}" aria-label="Remove item ${i + 1}">×</button></div>`).join("")
-    : '<div class="empty">Add items as you shop. Mark each one Food or Other so it gets the right tax.</div>';
+    : `<div class="empty">Add items as you shop${window.Android && window.Android.scanBarcode ? " or scan their barcodes" : ""}. Mark each one ${snapOn() ? "Food·EBT (SNAP can pay) or Other" : "Food or Other"} so it gets the right tax.</div>`;
   renderCalcTotals();
 }
 function renderCalcTotals() {
   const T = calcTotals(), M = money();
-  const after = M.left - Math.max(0, T.total - M.gLeft);
+  // the budget's cash part is already held out of your leftover; only cash beyond it lowers the leftover
+  const after = M.left - Math.max(0, T.cash - M.gLeft);
   const budgetAfter = S.groceryBudget - M.gSpent - T.total;
+  $("calcSnapRow").hidden = !snapOn();
+  $("calcSnapBtn").setAttribute("aria-pressed", S.calc.useSnap !== false);
   $("calcTot").innerHTML = `
     <div><span>Subtotal</span><span class="num">${fmt(T.sub)}</span></div>
-    <div><span>Tax (food ${S.calc.food || 0}% · other ${S.calc.other || 0}%)</span><span class="num">${fmt(T.tax)}</span></div>
+    <div><span>Tax (food ${S.calc.food || 0}% · other ${S.calc.other || 0}%)${T.snap ? " · none on SNAP" : ""}</span><span class="num">${fmt(T.tax)}</span></div>
+    ${snapOn() && S.calc.useSnap !== false ? `<div class="snap"><span>Paid with SNAP (balance ${fmt(S.snap.balance)})</span><span class="num">−${fmt(T.snap)}</span></div>
+    <div><span>You pay (card/cash)</span><span class="num">${fmt(T.cash)}</span></div>` : ""}
     <div class="total"><span>Total <span class="num">${fmt(T.total)}</span><span class="count">${T.count} item${T.count === 1 ? "" : "s"}</span></span><span class="mini-left ${after >= 0 ? "pos" : "neg"}" title="Left over before payday if you buy this">Leftover ${fmt(after)}</span></div>
     <div><span>Grocery budget after</span><span class="num ${budgetAfter >= 0 ? "" : "neg"}">${fmt(budgetAfter)}</span></div>`;
   $("calcLog").disabled = T.total <= 0;
@@ -1678,9 +1733,11 @@ $("calcAdd").addEventListener("click", () => {
 $("calcClear").addEventListener("click", () => { S.calc.items = [{ price: "", qty: 1, type: "food" }]; save(); renderCalcRows(); });
 $("calcLog").addEventListener("click", () => {
   const T = calcTotals(); if (T.total <= 0) return;
-  S.groceries.push({ id: uid(), amount: Math.round(T.total * 100) / 100, month: curMonth, date: iso(today), store: S.calc.store || "" });
+  S.groceries.push({ id: uid(), amount: Math.round(T.total * 100) / 100, snap: T.snap || 0, month: curMonth, date: iso(today), store: S.calc.store || "" });
+  if (T.snap) snapSpend(T.snap, S.calc.store || "Groceries");
+  rememberPrices();
   S.calc.items = [];
-  closeSheet("calcSheet"); commit("Trip logged: " + fmt(T.total));
+  closeSheet("calcSheet"); commit("Trip logged: " + fmt(T.total) + (T.snap ? ` (${fmt(T.snap)} SNAP)` : ""));
 });
 
 /* ---------- planned purchases ---------- */
@@ -2299,6 +2356,116 @@ $("setupNext").addEventListener("click", () => {
 $("setupBack").addEventListener("click", () => { if (stepI > 0) { stepI--; renderSetup(); } });
 $("setupSkip").addEventListener("click", () => { S.setupDone = true; save(); closeSheet("setupSheet"); render(); });
 
+/* ---------- SNAP / EBT ---------- */
+function snapSpend(amt, what) {
+  S.snap.balance = Math.max(0, Math.round((S.snap.balance - amt) * 100) / 100);
+  S.snap.log.unshift({ id: uid(), date: iso(today), amount: -amt, what });
+  S.snap.log = S.snap.log.slice(0, 40);
+}
+function snapDeposit(amt, what) {
+  S.snap.balance = Math.round((S.snap.balance + amt) * 100) / 100;
+  S.snap.log.unshift({ id: uid(), date: iso(today), amount: amt, what });
+  S.snap.log = S.snap.log.slice(0, 40);
+}
+// monthly benefits arrive on their day (catches up if the app wasn't opened that day)
+function snapAutoDeposit() {
+  if (!snapOn() || !S.snap.monthly || !S.snap.day) return false;
+  if (S.snap.lastDeposit === curMonth || today.getDate() < S.snap.day) return false;
+  S.snap.lastDeposit = curMonth;
+  snapDeposit(S.snap.monthly, "Monthly benefits");
+  return true;
+}
+function renderSnap() {
+  const on = snapOn();
+  $("snapOn").setAttribute("aria-pressed", on);
+  $("snapSet").hidden = !on; $("snapOffNote").hidden = on;
+  $("snapWrap").hidden = !on; $("gSnap").hidden = !on;
+  $("gAmt").placeholder = on ? "Trip total" : "Trip amount";
+  if (document.activeElement !== $("snapMonthly")) $("snapMonthly").value = S.snap.monthly || "";
+  if (document.activeElement !== $("snapDay")) $("snapDay").value = S.snap.day || "";
+  if (!on) return;
+  $("snapBal").textContent = fmt(S.snap.balance);
+  $("snapList").innerHTML = S.snap.log.slice(0, 6).map(l => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(l.what)}</div><div class="meta">${short(parse(l.date))}</div></div><span class="amt ${l.amount > 0 ? "pos" : ""}">${l.amount > 0 ? "+" : "−"}${fmt(Math.abs(l.amount))}</span></div>`).join("");
+  const nextDep = S.snap.monthly && S.snap.day ? (S.snap.lastDeposit === curMonth || today.getDate() >= S.snap.day ? new Date(today.getFullYear(), today.getMonth() + 1, S.snap.day) : new Date(today.getFullYear(), today.getMonth(), S.snap.day)) : null;
+  $("snapNote").textContent = (nextDep ? `Next ${fmt(S.snap.monthly)} arrives ${short(nextDep)}. ` : "Set your monthly benefit in Settings to add it automatically. ") + "Grocery trips paid with SNAP come out of this balance.";
+}
+$("snapOn").addEventListener("click", () => { S.snap.on = !snapOn(); snapAutoDeposit(); commit(S.snap.on ? "SNAP on" : "SNAP hidden"); });
+$("snapMonthly").addEventListener("input", e => { S.snap.monthly = num(e.target.value); save(); renderSnap(); });
+$("snapDay").addEventListener("change", e => { S.snap.day = Math.min(28, Math.max(0, parseInt(e.target.value) || 0)); if (snapAutoDeposit()) toast("Added this month's benefits"); commit(); });
+$("snapAddForm").addEventListener("submit", e => { e.preventDefault(); const a = num($("snapAddAmt").value); if (a > 0) { snapDeposit(a, "Added by you"); e.target.reset(); commit(`Added ${fmt(a)} to SNAP`); } });
+$("calcSnapBtn").addEventListener("click", () => { S.calc.useSnap = S.calc.useSnap === false; save(); renderCalcTotals(); });
+
+/* ---------- barcode scanner + product lookup + remembered prices ---------- */
+const storeKey = () => (S.calc.store || "").trim().toLowerCase();
+function rememberPrices() {
+  const st = storeKey() || "any";
+  S.calc.items.forEach(it => {
+    if (!it.code || !(num(it.price) > 0)) return;
+    const p = S.prices[it.code] ||= { name: it.name || "", food: it.type === "food", stores: {} };
+    if (it.name) p.name = it.name;
+    p.food = it.type === "food";
+    p.stores[st] = { price: num(it.price), at: Date.now() };
+  });
+  const keys = Object.keys(S.prices);                 // keep the 400 most recent items
+  if (keys.length > 400) keys.sort((a, b) => Math.max(...Object.values(S.prices[a].stores).map(x => x.at)) - Math.max(...Object.values(S.prices[b].stores).map(x => x.at))).slice(0, keys.length - 400).forEach(k => delete S.prices[k]);
+}
+function knownPrice(code) {
+  const p = S.prices[code]; if (!p) return null;
+  const here = p.stores[storeKey() || "any"];
+  if (here) return { price: here.price, hint: "your last price here" };
+  const all = Object.entries(p.stores).sort((a, b) => b[1].at - a[1].at)[0];
+  return all ? { price: all[1].price, hint: `last paid at ${all[0] === "any" ? "a store" : all[0]}, check it` } : null;
+}
+async function lookupProduct(code) {
+  // 1) Open Food Facts (free food database)
+  try {
+    const r = await http("GET", `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,brands,quantity,categories_tags`, { "User-Agent": "ShadowCoin/1.0 (Android)" });
+    const j = r.status === 200 ? JSON.parse(r.body) : null;
+    if (j && j.status === 1 && j.product && (j.product.product_name || j.product.brands)) {
+      const pr = j.product, cats = (pr.categories_tags || []).join(" ");
+      const brand = pr.brands ? pr.brands.split(",")[0].trim() : "", pn = pr.product_name || "";
+      const name = [pn.toLowerCase().startsWith(brand.toLowerCase()) ? "" : brand, pn, pr.quantity].filter(Boolean).join(" ").slice(0, 60);
+      return { name, food: !/alcoholic|beer|wine|spirit|tobacco|supplement|pet-food/i.test(cats), price: null };
+    }
+  } catch (e) {}
+  // 2) UPCitemdb (any product; sometimes has online prices)
+  try {
+    const r = await http("GET", `https://api.upcitemdb.com/prod/trial/lookup?upc=${encodeURIComponent(code)}`, { "Accept": "application/json" });
+    const j = r.status === 200 ? JSON.parse(r.body) : null;
+    const it = j && j.items && j.items[0];
+    if (it) {
+      const store = storeKey(), offer = store && (it.offers || []).find(o => o.price > 0 && (o.merchant || "").toLowerCase().includes(store.split(" ")[0]));
+      return { name: [it.brand, it.title].filter(Boolean).join(" ").replace(/^(\S+) \1/i, "$1").slice(0, 60), food: /food|grocer|beverage|snack|candy|baby food|pantry/i.test(it.category || ""), price: offer ? offer.price : null, priceHint: offer ? `${offer.merchant} online price` : "" };
+    }
+  } catch (e) {}
+  return null;
+}
+$("calcScan").addEventListener("click", () => { try { window.Android.scanBarcode(); } catch (e) { toast("Scanning works in the Android app"); } });
+window.__scan = async (code, err) => {
+  if (!code) { if (err) toast(err); return; }
+  // reuse an empty last row, otherwise add one
+  let i = S.calc.items.length - 1;
+  if (i < 0 || num(S.calc.items[i].price) > 0 || S.calc.items[i].code) { S.calc.items.push({ price: "", qty: 1, type: "food" }); i = S.calc.items.length - 1; }
+  const it = S.calc.items[i];
+  // same item scanned again: bump the quantity instead
+  const dup = S.calc.items.findIndex((x, j) => j !== i && x.code === code);
+  if (dup >= 0) { S.calc.items.splice(i, 1); S.calc.items[dup].qty = (parseFloat(S.calc.items[dup].qty) || 1) + 1; save(); renderCalcRows(); toast("Added another"); return; }
+  it.code = code; it.name = "Looking up " + code + "…"; it.hint = "";
+  const known = knownPrice(code);
+  if (known) { it.price = known.price; it.hint = known.hint; it.name = S.prices[code].name || code; it.type = S.prices[code].food ? "food" : "other"; }
+  save(); renderCalcRows();
+  if (!known || !S.prices[code].name) {
+    const p = await lookupProduct(code);
+    if (p) { it.name = p.name || code; if (!known) { it.type = p.food ? "food" : "other"; if (p.price) { it.price = p.price; it.hint = p.priceHint; } } }
+    else if (!known) it.name = "Item " + code;
+    if (!it.price) it.hint = "type the price once and it's remembered";
+    save(); renderCalcRows();
+  }
+  if (!num(it.price)) { const el = $("cp-" + S.calc.items.indexOf(it)); if (el) { el.focus(); } }
+};
+// remember a typed price for scanned items right away
+$("calcRows").addEventListener("change", e => { const i = e.target.dataset && e.target.dataset.ci; if (i != null && S.calc.items[+i] && S.calc.items[+i].code && e.target.dataset.f === "price") { rememberPrices(); save(); } });
+
 /* ---------- phone back button: close the top screen, then go to Overview, then leave ---------- */
 window.__back = () => {
   if (!$("setupSheet").hidden) return true;                       // finish or skip setup first
@@ -2326,9 +2493,12 @@ render = function () {
   $("savingsIn").disabled = !!fromBank;
   $("savingsIn").title = fromBank ? "Filled in from " + fromBank.name : "";
   document.querySelector('label[for="savingsIn"]').textContent = fromBank ? `Savings (from ${fromBank.name}, kept separate)` : "Savings (optional, kept separate)";
-  renderPayback(); renderTrends(); renderCal(); renderThemes(); renderIcons(); renderImage(); renderLock(); renderBackup();
+  renderPayback(); renderTrends(); renderCal(); renderThemes(); renderIcons(); renderImage(); renderLock(); renderBackup(); renderSnap();
+  $("calcScan").hidden = !(window.Android && window.Android.scanBarcode);
 };
 
+if (snapAutoDeposit()) { save(); setTimeout(() => toast("This month's SNAP benefits were added"), 1500); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && snapAutoDeposit()) { commit("This month's SNAP benefits were added"); } });
 render();
 syncReminders();
 if (!S.setupDone && S.sample) { renderSetup(); openSheet("setupSheet"); S.seenVer = appVer(); }
