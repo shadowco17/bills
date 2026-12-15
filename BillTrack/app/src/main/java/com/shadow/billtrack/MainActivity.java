@@ -546,6 +546,29 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> { try { startActivityForResult(i, REQ_RESTORE); } catch (Exception ignored) {} });
         }
 
+        /* ---------- barcode scanner (grocery calculator). Answers via window.__scan(code or null, error) ---------- */
+        @JavascriptInterface
+        public void scanBarcode() {
+            runOnUiThread(() -> {
+                try {
+                    com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions opts =
+                            new com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+                                    .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_UPC_A,
+                                            com.google.mlkit.vision.barcode.common.Barcode.FORMAT_UPC_E,
+                                            com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_13,
+                                            com.google.mlkit.vision.barcode.common.Barcode.FORMAT_EAN_8)
+                                    .enableAutoZoom()
+                                    .build();
+                    com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(MainActivity.this, opts).startScan()
+                            .addOnSuccessListener(b -> js("window.__scan && window.__scan(" + JSONObject.quote(String.valueOf(b.getRawValue())) + ",\"\")"))
+                            .addOnCanceledListener(() -> js("window.__scan && window.__scan(null,\"\")"))
+                            .addOnFailureListener(e -> js("window.__scan && window.__scan(null," + JSONObject.quote("The scanner isn't available on this phone (it needs Google Play services). Type the price instead.") + ")"));
+                } catch (Throwable t) {
+                    js("window.__scan && window.__scan(null," + JSONObject.quote("The scanner couldn't start. Type the price instead.") + ")");
+                }
+            });
+        }
+
         /* ---------- custom image: in-app logo + home-screen shortcut ---------- */
         @JavascriptInterface
         public void pickImage() {
