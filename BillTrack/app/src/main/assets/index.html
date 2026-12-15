@@ -365,6 +365,7 @@ form.add > * { min-width: 0; }
     </div>
     <div class="sec-head">
       <h2>Groceries this month</h2>
+      <button class="btn ghost sm" id="openList" type="button" style="margin-left:auto;margin-right:8px">Shopping list</button>
       <button class="icon-btn" id="openCalc" type="button" aria-label="Shopping calculator">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8 6.5h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01"/></svg>
       </button>
@@ -604,6 +605,25 @@ form.add > * { min-width: 0; }
       <button class="btn full" type="submit">Add station</button>
     </form>
     <p class="note">With a Sam's Club number the app pulls that club's posted price (the number is in the club's web address, like samsclub.com/club/4870). For any other station, type the pump price once and update it when it changes. Fill-ups then work out the gallons for you.</p>
+  </div>
+</div>
+
+<!-- Shopping list -->
+<div class="sheet" id="listSheet" hidden role="dialog" aria-modal="true" aria-labelledby="listTitle">
+  <div class="sheet-back" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="listTitle">Shopping list</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+    <p class="note">Plan your trip at home. Items you've bought before fill in their last price at your store.</p>
+    <form class="row" id="listForm">
+      <input id="listName" list="listKnown" placeholder="Item, e.g. milk" required aria-label="Item name" style="flex:2">
+      <input id="listPrice" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Price" aria-label="Price" style="flex:1">
+      <button class="btn" type="submit">Add</button>
+    </form>
+    <datalist id="listKnown"></datalist>
+    <button class="btn ghost scan-btn" id="listScan" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>Scan to add</button>
+    <div class="list" id="listRows"></div>
+    <div class="ctot" id="listTot"></div>
+    <div class="row"><button class="btn" id="listGo" type="button" style="flex:2">Start shopping</button><button class="btn ghost" id="listClear" type="button" style="flex:1">Clear</button></div>
   </div>
 </div>
 
@@ -898,12 +918,18 @@ function money() {
   const extraUsed = due.reduce((a,it)=>a + (it.amt - it.b.amount), 0);
   const gSpent = spentThisMonth(S.groceries), gBudgetLeft = Math.max(0, S.groceryBudget - gSpent);
   const gSnap = snapOn() ? Math.min(gBudgetLeft, Math.max(0, S.snap.balance)) : 0;   // SNAP covers this part of the budget
-  const gLeft = gBudgetLeft - gSnap;
+  let gLeft = gBudgetLeft - gSnap, gReleased = 0;
+  // last 5 days of the month: if you haven't bought groceries in that stretch, stop holding the unspent budget
+  const monthEnd = monthBounds(curMonth)[1], daysLeft = Math.round((monthEnd - today) / DAY);
+  if (daysLeft <= 4 && gLeft > 0) {
+    const windowStart = iso(addDays(monthEnd, -4));
+    if (!S.groceries.some(g => g.month === curMonth && g.date >= windowStart)) { gReleased = gLeft; gLeft = 0; }
+  }
   const gasSpent = spentThisMonth(S.gas), gasLeft = Math.max(0, S.gasBudget - gasSpent);
   let saveAmt = 0, nowAmt = 0;
   S.plans.forEach(p => { const r = planInfo(p).reserved; if (p.mode === "now" || !p.due) nowAmt += r; else saveAmt += r; });
   const left = S.balance - billsDue - gLeft - gasLeft - saveAmt - nowAmt;
-  return { items, billsDue, extraUsed, gSpent, gLeft, gSnap, gasSpent, gasLeft, saveAmt, nowAmt, left };
+  return { items, billsDue, extraUsed, gSpent, gLeft, gSnap, gReleased, daysLeft, gasSpent, gasLeft, saveAmt, nowAmt, left };
 }
 
 /* ---------- reminders: 7 days / 3 days / day-of / 7 days late for unpaid bills, plus paydays ---------- */
@@ -1190,6 +1216,7 @@ function renderSummary() {
     ${Math.abs(M.extraUsed) >= 0.005 ? `<div class="sub"><span>${M.extraUsed > 0 ? "includes extra over usual" : "includes savings vs usual"}</span><span class="num">${M.extraUsed > 0 ? "+" : "−"}${fmt(Math.abs(M.extraUsed))}</span></div>` : ""}
     <div><span>Grocery budget left${M.gSnap ? " (after SNAP)" : ""}</span><span class="num">−${fmt(M.gLeft)}</span></div>
     ${M.gSnap ? `<div class="sub"><span>SNAP covers</span><span class="num" style="color:var(--teal)">${fmt(M.gSnap)}</span></div>` : ""}
+    ${M.gReleased ? `<div class="sub" title="The month ends in ${M.daysLeft + 1} day${M.daysLeft ? "s" : ""}. Log a grocery trip and the budget is held again."><span>Freed up, month ends in ${M.daysLeft + 1}d</span><span class="num" style="color:var(--teal)">+${fmt(M.gReleased)}</span></div>` : ""}
     <div><span>Gas budget left</span><span class="num">−${fmt(M.gasLeft)}</span></div>
     ${M.saveAmt ? `<div><span>Set aside for planned buys</span><span class="num">−${fmt(M.saveAmt)}</span></div>` : ""}
     ${M.nowAmt ? `<div><span>Buying now</span><span class="num">−${fmt(M.nowAmt)}</span></div>` : ""}`;
@@ -1378,6 +1405,18 @@ function processNotifs() {
   if (!list.length) return;
   const res = { paid: 0, groc: 0, gas: 0, inc: 0, inbox: 0 };
   list.forEach(n => {
+    if (n.src === "ebt") {   // EBT/SNAP balance alert from Propel, ConnectEBT or a state EBT app
+      const all = ((n.title || "") + " " + (n.text || "")).replace(/\s+/g, " ");
+      const m = all.match(/(?:snap|ebt|food)[^$]{0,60}?balance[^$\d]{0,30}\$\s?([\d,]+\.\d{2})/i) || all.match(/balance[^$\d]{0,40}\$\s?([\d,]+\.\d{2})/i);
+      let result = "ignored (no SNAP balance)";
+      if (m && snapOn() && !/cash/i.test(all.slice(Math.max(0, all.indexOf(m[0]) - 25), all.indexOf(m[0]) + 10))) {
+        const bal = parseFloat(m[1].replace(/,/g, ""));
+        if (Math.abs(bal - S.snap.balance) >= 0.01) { S.snap.log.unshift({ id: uid(), date: iso(today), amount: Math.round((bal - S.snap.balance) * 100) / 100, what: "Balance from EBT alert" }); S.snap.balance = bal; }
+        result = "SNAP balance " + fmt(bal);
+      } else if (m && !snapOn()) result = "ignored (SNAP is off)";
+      S.notif.recent.unshift({ at: n.at, text: all.slice(0, 140), result });
+      return;
+    }
     const p = parseAlert(n.title || "", n.text || "");
     const date = new Date(n.at || Date.now()); date.setHours(0, 0, 0, 0);
     let result = p.skip || "";
@@ -1653,9 +1692,10 @@ $("cmpFull").addEventListener("click", () => { cmpMode = "full"; renderCompare()
 
 /* ---------- shopping calculator ---------- */
 $("cState").innerHTML = '<option value="">Pick your state</option>' + Object.entries(STATES).sort((a, b) => a[1][0].localeCompare(b[1][0])).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join("");
-function calcTotals() {
+function calcTotals() { return itemsTotals(S.calc.items); }
+function itemsTotals(items) {
   let food = 0, other = 0, count = 0;
-  S.calc.items.forEach(it => { const q = parseFloat(it.qty) || 0, line = num(it.price) * q; if (num(it.price) > 0) count += q; if (it.type === "food") food += line; else other += line; });
+  items.forEach(it => { const q = parseFloat(it.qty) || 0, line = num(it.price) * q; if (num(it.price) > 0) count += q; if (it.type === "food") food += line; else other += line; });   // "hot" (hot/prepared) counts as other: no SNAP, general tax
   const sub = food + other;
   // SNAP pays for eligible food first, and stores don't charge sales tax on the SNAP part
   const snap = snapOn() && S.calc.useSnap !== false ? Math.round(Math.min(food, Math.max(0, S.snap.balance)) * 100) / 100 : 0;
@@ -1668,9 +1708,9 @@ function renderCalcRows() {
       ${it.name ? `<div class="cname-row"><b>${esc(it.name)}</b>${it.hint ? " · " + esc(it.hint) : ""}</div>` : ""}
       <input id="cp-${i}" data-ci="${i}" data-f="price" type="number" inputmode="decimal" enterkeyhint="next" step="0.01" min="0" placeholder="Price" value="${it.price}" aria-label="Item ${i + 1} price">
       <input id="cq-${i}" data-ci="${i}" data-f="qty" type="number" inputmode="decimal" enterkeyhint="next" step="1" min="0" value="${it.qty}" aria-label="Item ${i + 1} quantity">
-      <button class="tbtn ${it.type === "food" ? "food" : ""}" type="button" data-ct="${i}" aria-label="Item ${i + 1} tax type">${it.type === "food" ? (snapOn() ? "Food·EBT" : "Food") : "Other"}</button>
+      <button class="tbtn ${it.type === "food" ? "food" : ""}" type="button" data-ct="${i}" aria-label="Item ${i + 1} type">${it.type === "food" ? (snapOn() ? "Food·EBT" : "Food") : it.type === "hot" ? "Hot food" : "Other"}</button>
       <button class="del" type="button" data-cd="${i}" aria-label="Remove item ${i + 1}">×</button></div>`).join("")
-    : `<div class="empty">Add items as you shop${window.Android && window.Android.scanBarcode ? " or scan their barcodes" : ""}. Mark each one ${snapOn() ? "Food·EBT (SNAP can pay) or Other" : "Food or Other"} so it gets the right tax.</div>`;
+    : `<div class="empty">Add items as you shop${window.Android && window.Android.scanBarcode ? " or scan their barcodes" : ""}. Tap the type to switch: ${snapOn() ? "Food·EBT (SNAP can pay), Hot food (hot or made-to-eat, SNAP can't pay)," : "Food, Hot food,"} or Other, so it gets the right tax.</div>`;
   renderCalcTotals();
 }
 function renderCalcTotals() {
@@ -1720,7 +1760,7 @@ $("calcRows").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key
 $("calcForm").addEventListener("submit", e => { e.preventDefault(); calcNext(document.activeElement); });
 $("calcRows").addEventListener("click", e => {
   const t = e.target.closest("[data-ct],[data-cd]"); if (!t) return;
-  if (t.dataset.ct) { const it = S.calc.items[+t.dataset.ct]; it.type = it.type === "food" ? "other" : "food"; }
+  if (t.dataset.ct) { const it = S.calc.items[+t.dataset.ct]; it.type = it.type === "food" ? "hot" : it.type === "hot" ? "other" : "food"; }
   if (t.dataset.cd) S.calc.items.splice(+t.dataset.cd, 1);
   save(); renderCalcRows();
 });
@@ -2282,15 +2322,14 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
-  ["Updates itself", "Shadow Coin checks for new versions and installs them for you. No Orion needed."],
-  ["Backups", "Back up and restore in Settings, plus a weekly automatic backup to Downloads/ShadowCoin."],
-  ["Savings", "Add your savings in Settings. If you'd be short before payday, cover it from savings and get a payback plan that never puts you under."],
-  ["Bill calendar", "Bills tab → Calendar shows due dates and paydays by month."],
-  ["Spending trends", "A 6-month chart of bills, groceries, gas and income on the Overview."],
-  ["Your colors", "Pick a theme color (with preview) and an app icon color in Settings → Look."],
-  ["App lock", "Lock Shadow Coin with your fingerprint or PIN in Settings → Security."],
-  ["Catch-up reminders", "Add a bill inside its 7-day window and you still get a reminder."],
-  ["Faster app", "A smaller, optimized build."]
+  ["Food stamps (SNAP / EBT)", "Turn it on in Settings to track your EBT balance, add benefits, or have them added each month. Off hides all of it."],
+  ["Shop with SNAP", "The calculator pays for food with SNAP first and skips tax on that part, like the register does. Hot food is marked separately since SNAP can't pay for it."],
+  ["Barcode scanner", "Scan items in the calculator or shopping list. Shadow Coin finds the product and remembers what you paid at each store."],
+  ["Shopping list", "Plan your trip at home, see the total and SNAP split, then tap Start shopping."],
+  ["Smarter grocery budget", "Your grocery budget only counts against your leftover for the part SNAP can't cover. In the last 5 days of the month, unspent grocery money frees up unless you shop."],
+  ["EBT balance alerts", "If your EBT app sends balance alerts, Shadow Coin keeps your SNAP balance up to date."],
+  ["Updates in the background", "New versions download on their own and you get a notification to install. Say not now and it waits for the next one."],
+  ["Back button", "Back now closes the open screen and returns to Overview instead of closing the app."]
 ];
 function appVer() { try { return A() && A().appVersion ? A().appVersion() : "web"; } catch (e) { return "web"; } }
 function maybeWhatsNew() {
@@ -2403,7 +2442,7 @@ function rememberPrices() {
     if (!it.code || !(num(it.price) > 0)) return;
     const p = S.prices[it.code] ||= { name: it.name || "", food: it.type === "food", stores: {} };
     if (it.name) p.name = it.name;
-    p.food = it.type === "food";
+    p.food = it.type === "food"; p.type = it.type;
     p.stores[st] = { price: num(it.price), at: Date.now() };
   });
   const keys = Object.keys(S.prices);                 // keep the 400 most recent items
@@ -2425,7 +2464,7 @@ async function lookupProduct(code) {
       const pr = j.product, cats = (pr.categories_tags || []).join(" ");
       const brand = pr.brands ? pr.brands.split(",")[0].trim() : "", pn = pr.product_name || "";
       const name = [pn.toLowerCase().startsWith(brand.toLowerCase()) ? "" : brand, pn, pr.quantity].filter(Boolean).join(" ").slice(0, 60);
-      return { name, food: !/alcoholic|beer|wine|spirit|tobacco|supplement|pet-food/i.test(cats), price: null };
+      return { name, food: !/alcoholic|beer|wine|spirit|tobacco|supplement|pet-food/i.test(cats), hot: /rotisserie|hot-dishes|hot-meals/i.test(cats + " " + name), price: null };
     }
   } catch (e) {}
   // 2) UPCitemdb (any product; sometimes has online prices)
@@ -2452,11 +2491,11 @@ window.__scan = async (code, err) => {
   if (dup >= 0) { S.calc.items.splice(i, 1); S.calc.items[dup].qty = (parseFloat(S.calc.items[dup].qty) || 1) + 1; save(); renderCalcRows(); toast("Added another"); return; }
   it.code = code; it.name = "Looking up " + code + "…"; it.hint = "";
   const known = knownPrice(code);
-  if (known) { it.price = known.price; it.hint = known.hint; it.name = S.prices[code].name || code; it.type = S.prices[code].food ? "food" : "other"; }
+  if (known) { it.price = known.price; it.hint = known.hint; it.name = S.prices[code].name || code; it.type = S.prices[code].type || (S.prices[code].food ? "food" : "other"); }
   save(); renderCalcRows();
   if (!known || !S.prices[code].name) {
     const p = await lookupProduct(code);
-    if (p) { it.name = p.name || code; if (!known) { it.type = p.food ? "food" : "other"; if (p.price) { it.price = p.price; it.hint = p.priceHint; } } }
+    if (p) { it.name = p.name || code; if (!known) { it.type = p.hot ? "hot" : p.food ? "food" : "other"; if (p.price) { it.price = p.price; it.hint = p.priceHint; } } }
     else if (!known) it.name = "Item " + code;
     if (!it.price) it.hint = "type the price once and it's remembered";
     save(); renderCalcRows();
@@ -2465,6 +2504,79 @@ window.__scan = async (code, err) => {
 };
 // remember a typed price for scanned items right away
 $("calcRows").addEventListener("change", e => { const i = e.target.dataset && e.target.dataset.ci; if (i != null && S.calc.items[+i] && S.calc.items[+i].code && e.target.dataset.f === "price") { rememberPrices(); save(); } });
+
+/* ---------- shopping list: plan at home, then shop with it ---------- */
+S.list ||= [];
+const priceByName = name => {
+  const key = Object.keys(S.prices).find(k => (S.prices[k].name || "").toLowerCase() === name.trim().toLowerCase());
+  return key ? { code: key, ...(knownPrice(key) || {}), type: S.prices[key].type || (S.prices[key].food ? "food" : "other") } : null;
+};
+function renderList() {
+  $("listScan").hidden = !(window.Android && window.Android.scanBarcode);
+  $("listKnown").innerHTML = [...new Set(Object.values(S.prices).map(p => p.name).filter(Boolean))].slice(0, 300).map(n => `<option value="${esc(n)}">`).join("");
+  $("listRows").innerHTML = S.list.length ? S.list.map((it, i) => `<div class="crow">
+      <div class="cname-row"><b>${esc(it.name || "Item")}</b>${it.hint ? " · " + esc(it.hint) : ""}</div>
+      <input data-li="${i}" data-f="price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Price" value="${it.price}" aria-label="${esc(it.name)} price">
+      <input data-li="${i}" data-f="qty" type="number" inputmode="decimal" step="1" min="0" value="${it.qty}" aria-label="${esc(it.name)} quantity">
+      <button class="tbtn ${it.type === "food" ? "food" : ""}" type="button" data-lt="${i}">${it.type === "food" ? (snapOn() ? "Food·EBT" : "Food") : it.type === "hot" ? "Hot food" : "Other"}</button>
+      <button class="del" type="button" data-ld="${i}" aria-label="Remove ${esc(it.name)}">×</button></div>`).join("")
+    : '<div class="empty">Nothing on your list yet.</div>';
+  renderListTot();
+}
+function renderListTot() {
+  const T = itemsTotals(S.list), M = money();
+  const after = M.left - Math.max(0, T.cash - M.gLeft);
+  const missing = S.list.filter(i => !(num(i.price) > 0)).length;
+  $("listTot").innerHTML = `
+    <div><span>Estimated subtotal</span><span class="num">${fmt(T.sub)}</span></div>
+    <div><span>Tax</span><span class="num">${fmt(T.tax)}</span></div>
+    ${snapOn() && S.calc.useSnap !== false ? `<div class="snap"><span>SNAP pays (balance ${fmt(S.snap.balance)})</span><span class="num">−${fmt(T.snap)}</span></div>` : ""}
+    <div class="total"><span>${snapOn() ? "You pay" : "Total"} <span class="num">${fmt(snapOn() ? T.cash : T.total)}</span></span><span class="mini-left ${after >= 0 ? "pos" : "neg"}">Leftover ${fmt(after)}</span></div>
+    ${missing ? `<div><span>${missing} item${missing > 1 ? "s" : ""} without a price yet</span></div>` : ""}`;
+  $("listGo").disabled = !S.list.length;
+}
+$("openList").addEventListener("click", () => { renderList(); openSheet("listSheet"); });
+$("listName").addEventListener("change", () => { const k = priceByName($("listName").value); if (k && k.price && !$("listPrice").value) $("listPrice").value = k.price; });
+$("listForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const name = $("listName").value.trim(); if (!name) return;
+  const k = priceByName(name), typed = $("listPrice").value;
+  S.list.push({ name, price: typed || (k && k.price) || "", qty: 1, type: k ? k.type : "food", code: k ? k.code : "", hint: !typed && k && k.price ? k.hint : "" });
+  e.target.reset(); save(); renderList(); $("listName").focus();
+});
+$("listRows").addEventListener("input", e => { const i = e.target.dataset.li; if (i == null) return; S.list[+i][e.target.dataset.f] = e.target.value; save(); renderListTot(); });
+$("listRows").addEventListener("click", e => {
+  const t = e.target.closest("[data-lt],[data-ld]"); if (!t) return;
+  if (t.dataset.lt) { const it = S.list[+t.dataset.lt]; it.type = it.type === "food" ? "hot" : it.type === "hot" ? "other" : "food"; }
+  if (t.dataset.ld) S.list.splice(+t.dataset.ld, 1);
+  save(); renderList();
+});
+$("listScan").addEventListener("click", () => { try { window.Android.scanBarcode(); } catch (e) {} });
+$("listClear").addEventListener("click", e => {
+  if (!e.target.dataset.armed) { e.target.dataset.armed = "1"; e.target.textContent = "Tap again"; setTimeout(() => { delete e.target.dataset.armed; e.target.textContent = "Clear"; }, 3000); return; }
+  S.list = []; save(); renderList(); e.target.textContent = "Clear"; delete e.target.dataset.armed;
+});
+$("listGo").addEventListener("click", () => {
+  S.calc.items = S.list.map(it => ({ price: it.price, qty: it.qty, type: it.type, code: it.code || "", name: it.name, hint: "from your list" }));
+  save(); closeSheet("listSheet"); openCalc();
+  toast("Your list is in the calculator. Fix any prices as you shop.");
+});
+// scanning while the list is open adds to the list instead of the calculator
+const _scanToCalc = window.__scan;
+window.__scan = async (code, err) => {
+  if ($("listSheet").hidden) return _scanToCalc(code, err);
+  if (!code) { if (err) toast(err); return; }
+  const dup = S.list.find(x => x.code === code);
+  if (dup) { dup.qty = (parseFloat(dup.qty) || 1) + 1; save(); renderList(); toast("Added another"); return; }
+  const known = knownPrice(code), it = { code, name: (S.prices[code] && S.prices[code].name) || "Looking up " + code + "…", price: known ? known.price : "", qty: 1, type: S.prices[code] ? (S.prices[code].type || (S.prices[code].food ? "food" : "other")) : "food", hint: known ? known.hint : "" };
+  S.list.push(it); save(); renderList();
+  if (!S.prices[code] || !S.prices[code].name) {
+    const p = await lookupProduct(code);
+    it.name = p ? p.name || code : "Item " + code;
+    if (p && !known) { it.type = p.hot ? "hot" : p.food ? "food" : "other"; if (p.price) { it.price = p.price; it.hint = p.priceHint; } }
+    save(); renderList();
+  }
+};
 
 /* ---------- phone back button: close the top screen, then go to Overview, then leave ---------- */
 window.__back = () => {
