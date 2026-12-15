@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: write
-  pages: write
 
 defaults:
   run:
@@ -63,7 +62,6 @@ jobs:
           git add ../docs/ShadowCoin.apk
           git commit -m "Download page: v1.${{ github.run_number }} [skip ci]"
           git push origin HEAD:main
-          gh api -X POST "repos/${{ github.repository }}/pages/builds"
       - name: Make sure the usage counter release exists
         if: github.ref == 'refs/heads/main'
         env:
