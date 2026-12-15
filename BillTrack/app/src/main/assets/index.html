@@ -2009,7 +2009,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) stat
 /* ---------- support / donations (hidden until SUPPORT_ON = true) ---------- */
 const SUPPORT_ON = true;
 const SUPPORT_URL = "https://ko-fi.com/shadow70945"; // set to your Ko-fi / Buy Me a Coffee / GitHub Sponsors page
-if (SUPPORT_ON && SUPPORT_URL.indexOf("YOUR_NAME") < 0) $("supportGroup").hidden = false;
+// Google Play version: outside donation links aren't allowed there, so the button only shows in the GitHub app
+const isPlayBuild = () => { try { return !!(window.Android && window.Android.selfUpdate && !window.Android.selfUpdate()); } catch (e) { return false; } };
+if (SUPPORT_ON && SUPPORT_URL.indexOf("YOUR_NAME") < 0 && !isPlayBuild()) $("supportGroup").hidden = false;
 $("supportBtn").addEventListener("click", () => {
   try { window.Android.openUrl(SUPPORT_URL); } catch (e) { window.open(SUPPORT_URL, "_blank"); }
 });
