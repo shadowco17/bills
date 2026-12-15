@@ -538,6 +538,8 @@ form.add > * { min-width: 0; }
     </div>
     <div class="group" id="dataGroup">
       <h2>Data</h2>
+      <div class="upd-row"><span>Count me as a user</span><button class="check" id="statsOn" type="button" aria-pressed="true" aria-label="Count me as a user"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+      <p class="note">Helps get Shadow Coin on the Google Play Store. To publish there, Google needs at least 12 people using the app for 14 days in a row. With this on, the app sends one anonymous ping when it's installed and once a day when you open it, so we can count users. <b>No personal data is used or sent if you opt in</b>: no name, account, balance or bill info. Turn it off any time.</p>
       <button class="btn danger" id="clearAll" type="button">Clear sample data</button>
     </div>
   </div>
@@ -1876,7 +1878,7 @@ $("planForm").addEventListener("submit", e => {
 
 /* ---------- self-update (Android app only) ---------- */
 const UPD = { info: null, busy: false, waitingPerm: false };
-const canUpdate = () => !!(window.Android && window.Android.updateCheck);
+const canUpdate = () => { try { return !!(window.Android && window.Android.updateCheck) && (!window.Android.selfUpdate || window.Android.selfUpdate()); } catch (e) { return false; } };
 const has2 = fn => !!(window.Android && window.Android[fn]);
 function updSet(msg) { $("updStatus").textContent = msg; }
 function updUI() {
@@ -1961,6 +1963,21 @@ $("updAuto").addEventListener("click", () => {
   if (S.autoUpdate) updCheck(false);
 });
 try { if (has2("setAutoUpdate")) window.Android.setAutoUpdate(S.autoUpdate !== false); } catch (e) {}
+
+/* ---------- anonymous usage counter ---------- */
+const STATS_BASE = "https://github.com/shadowco17/bills/releases/download/stats/";
+function statsUI() { $("statsOn").setAttribute("aria-pressed", S.statsOn === false ? "false" : "true"); }
+async function statsPing() {
+  if (S.statsOn === false || !(window.Android && window.Android.http)) return;
+  try {
+    if (!S.pingInstall) { const r = await http("GET", STATS_BASE + "install.txt"); if (r.status === 200) { S.pingInstall = true; save(); } }
+    const d = iso(new Date());
+    if (S.pingDay !== d) { const r = await http("GET", STATS_BASE + "active.txt"); if (r.status === 200) { S.pingDay = d; save(); } }
+  } catch (e) {}
+}
+$("statsOn").addEventListener("click", () => { S.statsOn = S.statsOn === false; save(); statsUI(); if (S.statsOn) statsPing(); });
+statsUI();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) statsPing(); });
 
 /* ---------- support / donations (hidden until SUPPORT_ON = true) ---------- */
 const SUPPORT_ON = true;
@@ -2384,6 +2401,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Help us reach Google Play", "To list Shadow Coin on the Play Store, Google needs 12 people using it for 14 days. The app now sends an anonymous daily ping so we can count users. No personal data is used or sent. Turn it off in Settings → Data."],
   ["Food stamps (SNAP / EBT)", "Turn it on in Settings to track your EBT balance, add benefits, or have them added each month. Off hides all of it."],
   ["Shop with SNAP", "The calculator pays for food with SNAP first and skips tax on that part, like the register does. Hot food is marked separately since SNAP can't pay for it."],
   ["Barcode scanner", "Scan items in the calculator or shopping list. Shadow Coin finds the product and remembers what you paid at each store."],
@@ -2860,6 +2878,7 @@ syncReminders();
 if (!S.setupDone && S.sample) { renderSetup(); openSheet("setupSheet"); S.seenVer = appVer(); }
 else { S.setupDone = true; maybeWhatsNew(); }
 setTimeout(() => autoBackup(false), 4000);
+setTimeout(statsPing, 6000);
 </script>
 
 </body>

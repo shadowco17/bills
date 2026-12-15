@@ -14,6 +14,17 @@ android {
         versionName = "1.$buildNum"
     }
 
+    buildFeatures { buildConfig = true }
+
+    // Two versions of the app from the same code:
+    //  github = the APK on GitHub releases, updates itself
+    //  play   = the Google Play bundle; Play handles updates, so no self-updater or install permission
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") { dimension = "store"; buildConfigField("boolean", "SELF_UPDATE", "true") }
+        create("play")   { dimension = "store"; buildConfigField("boolean", "SELF_UPDATE", "false") }
+    }
+
     // Fixed key so new builds install over old ones without wiping your data
     signingConfigs {
         getByName("debug") {

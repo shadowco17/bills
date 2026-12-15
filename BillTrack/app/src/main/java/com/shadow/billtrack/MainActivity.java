@@ -469,11 +469,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String appVersion() { return Updater.currentName(ctx); }
 
+        /** false in the Google Play version, which Play keeps updated */
         @JavascriptInterface
-        public void updateCheck() { Updater.check(ctx, MainActivity.this::sendUpdate); }
+        public boolean selfUpdate() { return BuildConfig.SELF_UPDATE; }
 
         @JavascriptInterface
-        public void updateInstall(String url, int code) { Updater.download(ctx, url, code, MainActivity.this::sendUpdate); }
+        public void updateCheck() { if (BuildConfig.SELF_UPDATE) Updater.check(ctx, MainActivity.this::sendUpdate); }
+
+        @JavascriptInterface
+        public void updateInstall(String url, int code) { if (BuildConfig.SELF_UPDATE) Updater.download(ctx, url, code, MainActivity.this::sendUpdate); }
 
         /** "Later" / "Not now": don't ask about this version again; ask with the next one (at most weekly). */
         @JavascriptInterface

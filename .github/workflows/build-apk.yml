@@ -32,13 +32,17 @@ jobs:
           if [ -z "$KEYSTORE_B64" ]; then echo "The KEYSTORE_B64 secret is missing. Add it in Settings > Secrets and variables > Actions."; exit 1; fi
           echo "$KEYSTORE_B64" | base64 -d > app/billtrack.keystore
       - name: Build
-        run: gradle assembleRelease -PbuildNum=${{ github.run_number }}
+        run: gradle assembleGithubRelease bundlePlayRelease -PbuildNum=${{ github.run_number }}
       - name: Rename
-        run: cp app/build/outputs/apk/release/app-release.apk BillTrack.apk
+        run: |
+          cp app/build/outputs/apk/github/release/app-github-release.apk BillTrack.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab ShadowCoin-play.aab
       - uses: actions/upload-artifact@v4
         with:
           name: BillTrack-apk
-          path: BillTrack/BillTrack.apk
+          path: |
+            BillTrack/BillTrack.apk
+            BillTrack/ShadowCoin-play.aab
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         env:
@@ -46,3 +50,15 @@ jobs:
         run: |
           NOTES="$(git log -1 --pretty=%B)"
           gh release create "v1.${{ github.run_number }}" BillTrack.apk --title "Shadow Coin v1.${{ github.run_number }}" --notes "$NOTES"
+      - name: Make sure the usage counter release exists
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view stats >/dev/null 2>&1; then
+            echo "Shadow Coin install ping" > install.txt
+            echo "Shadow Coin daily ping" > active.txt
+            gh release create stats install.txt active.txt --prerelease --latest=false \
+              --title "Usage counter (not an app release)" \
+              --notes "Anonymous counters. Each install downloads install.txt once; each device downloads active.txt once a day. No personal data."
+          fi

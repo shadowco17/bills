@@ -117,6 +117,7 @@ public final class Updater {
 
     /* ---------- background checks (about twice a day, also when the app is closed) ---------- */
     static void schedule(Context ctx) {
+        if (!BuildConfig.SELF_UPDATE) return;   // Play version: Google Play handles updates
         AlarmManager am = ctx.getSystemService(AlarmManager.class);
         Intent i = new Intent(ctx, UpdateReceiver.class).setAction(UpdateReceiver.ACTION_CHECK);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 9100, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -128,7 +129,7 @@ public final class Updater {
 
     /** Background: check, download if newer, then notify (respecting the asking rule). */
     static void backgroundCheck(Context ctx) {
-        if (!autoOn(ctx) || busy) return;
+        if (!BuildConfig.SELF_UPDATE || !autoOn(ctx) || busy) return;
         try {
             JSONObject info = checkNow(ctx);
             if (!info.optBoolean("newer")) return;
