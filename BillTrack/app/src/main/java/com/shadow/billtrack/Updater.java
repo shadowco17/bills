@@ -175,6 +175,7 @@ public final class Updater {
 
     /* ---------- install permission ---------- */
     static boolean canInstall(Context ctx) {
+        if (!BuildConfig.SELF_UPDATE) return false;   // no install permission in this version; asking Android would crash the app
         return Build.VERSION.SDK_INT < 26 || ctx.getPackageManager().canRequestPackageInstalls();
     }
 
