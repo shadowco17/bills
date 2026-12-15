@@ -4,6 +4,8 @@ set -euo pipefail
 PKG=com.shadow.billtrack
 SDK="$ANDROID_HOME"; export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
 T="$(mktemp -d)"
+export ANDROID_AVD_HOME="$T/avd"; mkdir -p "$ANDROID_AVD_HOME"   # so avdmanager and the emulator agree on the folder
+trap 'c=$?; if [ $c -ne 0 ]; then echo "--- emulator log"; tail -30 "$T/emu.log" 2>/dev/null || true; fi' EXIT
 gh release download v1.32 -R "$GITHUB_REPOSITORY" -p BillTrack.apk -O "$T/oldkey.apk"      # last version with the old key
 gh release download v1.33 -R "$GITHUB_REPOSITORY" -p BillTrack.apk -O "$T/newkey.apk"      # first version with the new key
 LAST="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
@@ -13,11 +15,11 @@ if [ -f previous-version.bin ]; then cp previous-version.bin "$T/back.apk"; fi
 
 sudo chmod 666 /dev/kvm
 IMG="system-images;android-34;default;x86_64"
-sdkmanager --install platform-tools emulator "$IMG" < <(yes) >/dev/null
+sdkmanager --install platform-tools emulator "$IMG" < <(yes 2>/dev/null) >/dev/null
 echo no | avdmanager create avd -n t -k "$IMG" --force >/dev/null
 emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$T/emu.log" 2>&1 &
-timeout 120 adb wait-for-device
-timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
+timeout 180 adb wait-for-device
+timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
 adb root >/dev/null; sleep 3; adb wait-for-device
 
 code() { local d; d="$(adb shell dumpsys package $PKG)"; grep -m1 -o 'versionCode=[0-9]*' <<<"$d"; }
