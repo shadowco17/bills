@@ -16,7 +16,7 @@ public class UpdateReceiver extends BroadcastReceiver {
         if (ACTION_CHECK.equals(a)) {
             final PendingResult pr = goAsync();
             final Context app = c.getApplicationContext();
-            new Thread(() -> { try { Updater.backgroundCheck(app); } finally { pr.finish(); } }).start();
+            new Thread(() -> { try { Updater.backgroundCheck(app); Beta.check(app, true); } finally { pr.finish(); } }).start();
         }
     }
 }

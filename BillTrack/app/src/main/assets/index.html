@@ -299,6 +299,21 @@ form.add > * { min-width: 0; }
     <div class="row"><button class="btn ghost sm" id="coverHide" type="button">Not now</button><button class="btn sm" id="coverOpen" type="button">Preview using savings</button></div>
   </div>
 
+  <div class="cover-card" id="betaCard" hidden role="status" style="border-color:var(--teal-deep);background:var(--surface-2)">
+    <div id="betaAsk" style="display:grid;gap:8px">
+      <b style="font-size:16px">Help get Shadow Coin on Google Play</b>
+      <div>Google wants at least 12 people to test it for 14 days first. To join, you need:</div>
+      <ul style="margin:0;padding-left:20px"><li>An Android phone</li><li>The Gmail you use for the Play Store</li><li>To keep the app installed for 14 days</li></ul>
+      <p class="note">"I'm in" opens a short Google Form in your browser. Only shadow, who makes this app, sees your answers. Your Gmail is only used to invite you. It never asks for a password or any payment.</p>
+      <div class="row"><button class="btn ghost" id="betaNo" type="button">No thanks</button><button class="btn" id="betaYes" type="button">I'm in</button></div>
+    </div>
+    <div id="betaThanks" hidden style="display:grid;gap:8px">
+      <b style="font-size:16px">Thanks! Did you send the form?</b>
+      <div>Your invite comes later, once testing opens.</div>
+      <div class="row"><button class="btn ghost" id="betaAgain" type="button">Open form again</button><button class="btn" id="betaDone" type="button">Sent it</button></div>
+    </div>
+  </div>
+
   <nav role="tablist">
     <button role="tab" id="tab-overview" aria-selected="true" data-tab="overview">Overview</button>
     <button role="tab" id="tab-bills" aria-selected="false" data-tab="bills">Bills</button>
@@ -1954,6 +1969,30 @@ if (canUpdate()) {
 }
 $("updCheck").addEventListener("click", () => updCheck(true));
 
+/* ---------- invite to the Google Play closed test (off until beta.json on the download page turns it on) ---------- */
+let betaNow = null;
+function betaUI() {
+  const st = betaNow && !betaNow.preview && S.beta && S.beta.id === betaNow.id ? S.beta.state : betaNow && betaNow.state;
+  $("betaCard").hidden = !betaNow || st === "done" || st === "no";
+  $("betaAsk").hidden = st === "form"; $("betaThanks").hidden = st !== "form";
+}
+function betaSet(state) {
+  if (betaNow.preview) betaNow.state = state;
+  else { S.beta = { id: betaNow.id, state }; save(); }
+  betaUI();
+}
+window.__beta = () => {
+  if (betaNow && betaNow.preview) return;
+  let j = null; try { j = JSON.parse(window.Android.betaInfo() || "null"); } catch (e) {}
+  betaNow = j; betaUI();
+  if (j) window.Android.betaTold(j.id);   // seen here, so no notification needed
+};
+$("betaYes").addEventListener("click", () => { const f = betaNow.form; betaSet("form"); try { window.Android.openUrl(f); } catch (e) {} });
+$("betaAgain").addEventListener("click", () => { try { window.Android.openUrl(betaNow.form); } catch (e) {} });
+$("betaDone").addEventListener("click", () => { betaSet("done"); toast("Thanks for helping!"); });
+$("betaNo").addEventListener("click", () => { betaSet("no"); toast("No problem"); });
+if (has2("betaCheck") && canUpdate()) { window.__beta(); window.Android.betaCheck(); }
+
 /* ---------- go back to the previous version ---------- */
 $("updBack").addEventListener("click", () => { $("updBackAsk").hidden = false; updUI(); });
 $("updBackNo").addEventListener("click", () => { $("updBackAsk").hidden = true; updUI(); });
@@ -1994,17 +2033,22 @@ try { if (has2("setAutoUpdate")) window.Android.setAutoUpdate(S.autoUpdate !== f
 /* ---------- anonymous usage counter ---------- */
 const STATS_BASE = "https://github.com/shadowco17/bills/releases/download/stats/";
 function statsUI() { $("statsOn").setAttribute("aria-pressed", S.statsOn === false ? "false" : "true"); }
+let statsBusy = false;   // one at a time, so nobody is counted twice
 async function statsPing() {
   if (S.statsOn === false || !(window.Android && window.Android.http)) return;
+  if (statsBusy) return;
+  statsBusy = true;
   try {
     if (!S.pingInstall) { const r = await http("GET", STATS_BASE + "install.txt"); if (r.status === 200) { S.pingInstall = true; save(); } }
     const d = iso(new Date());
     if (S.pingDay !== d) { const r = await http("GET", STATS_BASE + "active.txt"); if (r.status === 200) { S.pingDay = d; save(); } }
   } catch (e) {}
+  statsBusy = false;
 }
 $("statsOn").addEventListener("click", () => { S.statsOn = S.statsOn === false; save(); statsUI(); if (S.statsOn) statsPing(); });
 statsUI();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) statsPing(); });
+setTimeout(statsPing, 3000);   // also count people who open it and never come back that day
 
 /* ---------- support / donations (hidden until SUPPORT_ON = true) ---------- */
 const SUPPORT_ON = true;

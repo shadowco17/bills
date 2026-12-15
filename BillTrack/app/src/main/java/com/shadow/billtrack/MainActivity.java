@@ -565,6 +565,15 @@ public class MainActivity extends Activity {
 
         /* ---------- catch-up reminder ---------- */
         @JavascriptInterface
+        public String betaInfo() { return Beta.saved(ctx); }
+
+        @JavascriptInterface
+        public void betaCheck() { new Thread(() -> { Beta.check(ctx, false); js("window.__beta && window.__beta()"); }).start(); }
+
+        @JavascriptInterface
+        public void betaTold(String id) { Beta.told(ctx, id); }
+
+        @JavascriptInterface
         public void notifyNow(String title, String text) {
             Reminders.show(ctx, 500 + (int) (Math.abs((long) (title + text).hashCode()) % 400), title, text);
         }
