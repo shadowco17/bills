@@ -21,6 +21,9 @@ emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader
 timeout 180 adb wait-for-device
 timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
 adb root >/dev/null; sleep 3; adb wait-for-device
+# offline, so this phone never shows up in the user counter
+adb shell svc wifi disable; adb shell svc data disable; adb shell cmd connectivity airplane-mode enable; sleep 5
+if adb shell ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1; then echo "FAIL: the virtual phone is still online"; exit 1; fi
 
 code() { local d; d="$(adb shell dumpsys package $PKG)"; grep -m1 -o 'versionCode=[0-9]*' <<<"$d"; }
 start() { adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; }
