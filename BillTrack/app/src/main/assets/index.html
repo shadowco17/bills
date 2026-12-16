@@ -202,6 +202,16 @@ form.add > * { min-width: 0; }
 .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 40; background: var(--teal); color: var(--teal-ink); padding: 8px 16px; border-radius: 99px; font-weight: 600; font-size: 13px; max-width: calc(100% - 32px); text-align: center; }
 .cover-card { margin-top: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, var(--surface)); display: grid; gap: 8px; font-size: 14px; }
 .cover-card .row { justify-content: flex-end; }
+.pay-card { border-color: var(--teal-deep); background: var(--surface-2); }
+.pay-top { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: center; }
+.pay-top svg { width: 76px; height: 76px; display: block; }
+.pay-top b { font-size: 17px; line-height: 1.25; display: block; }
+.pay-joke { color: var(--teal); margin-top: 4px; }
+@keyframes payHop { 0%, 60%, 100% { transform: none; } 15% { transform: translateY(-7px) rotate(-6deg); } 35% { transform: translateY(-3px) rotate(6deg); } }
+@keyframes payNod { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+.pay-top .hop { animation: payHop 1.6s ease-in-out 4; transform-origin: 50% 80%; }
+.pay-top .nod { animation: payNod 2.4s ease-in-out 4; transform-origin: 50% 80%; }
+@media (prefers-reduced-motion: reduce) { .pay-top .hop, .pay-top .nod { animation: none; } }
 .pv { display: grid; gap: 6px; font-size: 14px; }
 .pv > div { display: flex; justify-content: space-between; gap: 10px; }
 .pv .was { color: var(--muted); text-decoration: line-through; margin-right: 6px; }
@@ -294,6 +304,7 @@ form.add > * { min-width: 0; }
     <div class="math" id="math"></div>
   </div>
 
+  <div class="cover-card pay-card" id="payCard" hidden role="status"></div>
   <div class="cover-card" id="coverCard" hidden role="status">
     <div id="coverMsg"></div>
     <div class="row" id="coverAskRow"><button class="btn ghost sm" id="coverHide" type="button">Not now</button><button class="btn sm" id="coverOpen" type="button">Preview using savings</button></div>
@@ -464,7 +475,8 @@ form.add > * { min-width: 0; }
         </div>
         <div class="field" id="anchorField"><label for="payAnchor">A recent payday</label><input id="payAnchor" type="date"></div>
         <div class="field"><span class="lbl">Next payday</span><div class="num pos" id="nextPay" style="padding:10px 0">—</div></div>
-        <div class="field full"><label for="payAmt">Paycheck amount (for income history and savings payback)</label><input id="payAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 1200"></div>
+        <div class="field full" id="payEarlyRow" hidden><button class="btn ghost" id="payEarlyBtn" type="button">I already got paid</button></div>
+        <div class="field full"><label for="payAmt">Paycheck amount (helps spot your paycheck when it lands)</label><input id="payAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 1200"></div>
         <div class="field full"><label for="savingsIn">Savings (optional, kept separate)</label><input id="savingsIn" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 500"></div>
       </div>
       <p class="note">Savings don't count toward your balance. If you'd end up short before payday, Shadow Coin offers to cover it from savings and plans how to pay it back.</p>
@@ -767,13 +779,39 @@ function isPayday(d) {
 }
 function countPaydays(start, end) {
   let n = 0;
-  for (let d = addDays(start, 1); d <= end; d = addDays(d, 1)) if (isPayday(d)) n++;
+  for (let d = addDays(start, -8); d <= addDays(end, 8); d = addDays(d, 1)) {
+    if (!isPayday(d)) continue;
+    const e = payLands(d); if (e > start && e <= end) n++;
+  }
   return n;
 }
-function nextPayday() {
-  for (let i = 1; i <= 62; i++) { const d = addDays(today, i); if (isPayday(d)) return d; }
-  return null;
+/* The schedule says when payday should be; S.pay says what really happened to each one, keyed by its scheduled date:
+   { got, amt, src, by, bal } once the paycheck landed (bal: the balance already includes it), or { wait: true } for "not yet". */
+let payDetect = false;   // the bank link or Chime alerts are on, so a paycheck can be seen landing (refreshed on every render)
+const payWindow = () => S.payFreq === "weekly" ? { early: 3, late: 3 } : { early: 5, late: 8 };
+const payGot = d => S.pay?.[iso(d)]?.got || "";
+/** Where the current pay period stands. waiting: payday came but no paycheck yet. ask: can't tell, so ask. */
+function payState() {
+  let last = null, next = null;
+  for (let i = 0; i <= payWindow().late; i++) { const d = addDays(today, -i); if (isPayday(d)) { last = d; break; } }
+  for (let i = 1; i <= 62; i++) { const d = addDays(today, i); if (isPayday(d)) { next = d; break; } }
+  if (next && payGot(next)) for (let i = 1; i <= 62; i++) { const d = addDays(next, i); if (isPayday(d)) { next = d; break; } }
+  const rec = last && S.pay?.[iso(last)], open = !!last && !S.sample && iso(last) >= (S.paySince || iso(today)) && !(rec && rec.got);
+  const waiting = open && !!((rec && rec.wait) || (payDetect && S.payer));
+  return { last, next, waiting, ask: open && !waiting && Math.round((today - last) / DAY) <= 2 };
 }
+/** The next paycheck still to come. One that's late counts as still to come. */
+function upcomingPay() { const p = payState(); return p.waiting ? p.last : p.next; }
+/** Bills due before this day have to be covered by the money on hand. While a paycheck is late, that's only what's due by today. */
+function nextPayday() { const p = payState(); return p.waiting ? addDays(today, 1) : p.next; }
+/** The day a scheduled paycheck really landed (or will) */
+function payLands(d) {
+  const g = payGot(d); if (g) return parse(g);
+  const p = payState();
+  return p.waiting && iso(p.last) === iso(d) ? addDays(today, 1) : d;
+}
+/** The paycheck meant for this scheduled date is in */
+const payArrived = k => payLands(parse(k)) <= today;
 
 /* ---------- bills: every bill is a schedule of numbered payments (k = 0, 1, 2 …) ---------- */
 const REPEATS = { monthly: { unit: "month", every: 1 }, biweekly: { unit: "day", every: 14 }, weekly: { unit: "day", every: 7 }, once: { unit: "once", every: 1 } };
@@ -889,7 +927,7 @@ S.gas ||= []; S.inbox ||= []; S.gasBudget ??= 0; S.remindTime ||= "09:00";
 S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= [];
 S.snap ||= { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }; S.snap.log ||= []; S.prices ||= {}; S.calc.useSnap ??= true;
 const snapOn = () => !!(S.snap && S.snap.on);
-S.notif ||= { recent: [] }; S.stations ||= []; S.income ||= []; S.hist ||= {}; S.payAmt ??= 0; S.gasStation ??= "";
+S.notif ||= { recent: [] }; S.stations ||= []; S.income ||= []; S.hist ||= {}; S.payAmt ??= 0; S.gasStation ??= ""; S.pay ||= {}; S.paySince ||= iso(today);
 
 var syncT;
 function syncReminders() {
@@ -908,7 +946,7 @@ function widgetData() {
     bills.push({ name: b.name, amt: fmt(itemFor(b, o.k, o.d).amt), due: iso(o.d) });
   }));
   bills.sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
-  return { left: fmt(M.left), neg: M.left < 0, payday: np ? iso(np) : "", bills: bills.slice(0, 20), at: Date.now() };
+  return { left: fmt(M.left), neg: M.left < 0, payday: np && !payState().waiting ? iso(np) : "", bills: bills.slice(0, 20), at: Date.now() };
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} syncReminders(); };
 
@@ -925,10 +963,12 @@ function paycheckTotal(m, upto) {
   if (!S.payAmt) return 0;
   const [ms, me] = monthBounds(m), linked = bankLinked() ? parse(S.bank.linkedAt) : null;
   let n = 0;
-  for (let d = new Date(ms); d <= me && d <= today; d = addDays(d, 1)) {
-    if (upto && d.getDate() > upto) break;
-    if (linked && d >= linked) continue;
-    if (isPayday(d)) n++;
+  for (let x = addDays(ms, -8); x <= addDays(me, 8); x = addDays(x, 1)) {
+    if (!isPayday(x)) continue;
+    const d = payLands(x);   // counts on the day it really landed
+    if (d < ms || d > me || d > today || (upto && d.getDate() > upto)) continue;
+    if ((linked && d >= linked) || S.pay?.[iso(x)]?.logged) continue;
+    n++;
   }
   return n * S.payAmt;
 }
@@ -1016,7 +1056,7 @@ function buildReminders() {
   }));
   for (let i = 0; i < 100; i++) {
     const d = addDays(today, i);
-    if (isPayday(d)) { const t = at(d); if (t >= from) out.push({ at: t, title: "Payday", text: "Check Shadow Coin for what's due before next payday." }); }
+    if (isPayday(d) && !payGot(d)) { const t = at(d); if (t >= from) out.push({ at: t, title: "Payday", text: "Check Shadow Coin for what's due before next payday." }); }
   }
   return out.sort((a, b) => a.at - b.at).slice(0, 200);
 }
@@ -1202,6 +1242,7 @@ async function bankSync(manual) {
       const bal = parseFloat(acct["available-balance"] ?? acct.balance);
       if (!isNaN(bal)) S.balance = Math.round(bal * 100) / 100;
       res = processTxns(acct.transactions || []);
+      payFromBank(acct.transactions || []);
     }
     coverAfterSync(!!(sav && !isNaN(sav.bal)), !!acct);
     // savings isn't linked: look for the transfer arriving in checking instead
@@ -1326,17 +1367,17 @@ function renderHeroBank() {
 function renderSummary() {
   $("sampleTag").hidden = !S.sample;
   $("dataGroup").hidden = !S.sample;
-  const np = nextPayday();
-  $("nextPay").textContent = np ? `${short(np)} · ${Math.round((np - today)/DAY)}d` : "Set a payday";
+  const PS = payState(), np = upcomingPay();
+  $("nextPay").textContent = PS.waiting ? `${short(np)} · not in yet` : np ? `${short(np)} · ${Math.round((np - today)/DAY)}d` : "Set a payday";
   $("anchorField").style.visibility = S.payFreq === "semimonthly" ? "hidden" : "visible";
-  $("heroLbl").textContent = np ? `Left over until ${short(np)} payday` : "Left over";
+  $("heroLbl").textContent = PS.waiting ? "Left over until your paycheck lands" : np ? `Left over until ${short(np)} payday` : "Left over";
 
   const M = money();
   $("leftover").textContent = fmt(M.left);
   $("leftover").className = "big " + (M.left >= 0 ? "pos" : "neg");
   $("math").innerHTML = `
     <div><span>Balance</span><span class="num">${fmt(S.balance)}</span></div>
-    <div><span>Unpaid bills before payday</span><span class="num">−${fmt(M.billsDue)}</span></div>
+    <div><span>${PS.waiting ? "Unpaid bills due by today" : "Unpaid bills before payday"}</span><span class="num">−${fmt(M.billsDue)}</span></div>
     ${Math.abs(M.extraUsed) >= 0.005 ? `<div class="sub"><span>${M.extraUsed > 0 ? "includes extra over usual" : "includes savings vs usual"}</span><span class="num">${M.extraUsed > 0 ? "+" : "−"}${fmt(Math.abs(M.extraUsed))}</span></div>` : ""}
     <div><span>Grocery budget left${M.gSnap ? " (after SNAP)" : ""}</span><span class="num">−${fmt(M.gLeft)}</span></div>
     ${M.gSnap ? `<div class="sub"><span>SNAP covers</span><span class="num" style="color:var(--teal)">${fmt(M.gSnap)}</span></div>` : ""}
@@ -1503,6 +1544,170 @@ async function pullStation(id, quiet) {
   s.loading = false; save(); renderGasStations();
 }
 
+/* ---------- paydays that come early or late ---------- */
+const PAY_WORD = /direct dep|dir(?:ect)? ?dep|payroll|paycheck|salary|wages|you got paid/i;
+const PAY_NOT = /transfer|refund|reversal|round ?up|zelle|venmo|cash ?app|paypal|cash ?back|interest|spot ?me|sent you|\batm\b|reward|bonus offer/i;
+const PAY_SKIP = new Set(["the","and","inc","llc","corp","company","direct","deposit","dep","dir","payroll","paycheck","salary","wages","ach","credit","ppd","des","indn","from","your","you","got","paid","has","arrived","chime","payment","pmt","for","with","was","in"]);
+const payWords = t => [...new Set(String(t || "").toLowerCase().split(/[^a-z0-9&]+/))].filter(w => w.length >= 3 && /[a-z]/.test(w) && !PAY_SKIP.has(w)).slice(0, 2);
+function fromPayer(text) {
+  const w = payWords(S.payer), low = " " + String(text).toLowerCase().replace(/[^a-z0-9&]+/g, " ") + " ";
+  return w.length > 0 && w.every(x => low.includes(" " + x + " "));
+}
+/** Same employer, says it's payroll, or close to the usual amount */
+function looksLikePay(amt, text) {
+  if (!(amt >= 20) || PAY_NOT.test(text)) return false;
+  const usual = S.payAmt || 0;
+  if (fromPayer(text)) return !usual || amt >= usual * 0.25;
+  if (PAY_WORD.test(text)) return !usual || amt >= usual * 0.4;
+  return usual > 0 && Math.abs(amt - usual) <= usual * 0.2;
+}
+/** The scheduled payday closest to this date, if it's close enough to belong to it */
+function closestPayday(date) {
+  const w = payWindow();
+  for (let i = 0; i <= w.late; i++) {
+    const before = addDays(date, -i), after = addDays(date, i);
+    if (isPayday(before)) return before;
+    if (i <= w.early && isPayday(after)) return after;
+  }
+  return null;
+}
+/** A deposit came in. If it's the paycheck for a payday that's still open, that payday is done. */
+function paycheckIn({ amt, text, name, date, by, bal, logged }) {
+  if (S.sample || !looksLikePay(amt, text)) return false;
+  if ((S.payNot || []).some(x => Math.abs(x.amt - amt) < 0.01 && Math.abs(parse(x.date) - date) / DAY <= 5)) return false;
+  const p = closestPayday(date), k = p && iso(p);
+  if (!p || k < S.paySince) return false;
+  const was = S.pay[k];
+  if (was && was.got) {   // already known: this is the bank's copy, so the balance has it now
+    if (by === "bank" && !was.bal && (!was.amt || Math.abs(was.amt - amt) < Math.max(1, amt * 0.2))) { was.bal = true; was.amt = amt; }
+    return false;
+  }
+  settlePay(k, { got: iso(date), amt, src: name || "", by, bal: !!bal, logged: !!logged });
+  if (name && payWords(name).length) S.payer = name;
+  return true;
+}
+function settlePay(k, rec) {
+  S.pay[k] = { balWas: S.balance, ...rec };
+  S.coverAns = null;                                  // new pay period: an old answer about savings no longer fits
+  if (S.cover) S.cover.until = iso(today);
+}
+/** Bank sync: learn who pays them from past paydays, then check the recent deposits */
+function payFromBank(txns) {
+  const ins = txns.filter(t => parseFloat(t.amount) > 0 && t.posted).map(t => {
+    const date = new Date(t.posted * 1000); date.setHours(0, 0, 0, 0);
+    const text = [t.payee, t.description, t.memo].filter(Boolean).join(" ");
+    return { amt: Math.round(parseFloat(t.amount) * 100) / 100, text, name: cleanDesc(t.payee || t.description || text), date, pending: !!t.pending };
+  }).sort((a, b) => a.date - b.date);
+  if (!S.payer) {
+    const by = {};
+    ins.forEach(x => {
+      if (PAY_NOT.test(x.text) || x.amt < 50) return;
+      const p = closestPayday(x.date), w = payWords(x.name).join(" "); if (!p || !w || Math.abs(p - x.date) / DAY > 3) return;
+      (by[w] ||= { name: x.name, days: new Set(), sum: 0, sure: false });
+      by[w].days.add(iso(p)); by[w].sum += x.amt; if (looksLikePay(x.amt, x.text)) by[w].sure = true;
+    });
+    const best = Object.values(by).filter(x => x.sure || x.days.size >= 2).sort((a, b) => b.sum - a.sum)[0];
+    if (best) S.payer = best.name;
+  }
+  ins.forEach(x => { if (!x.pending) paycheckIn({ ...x, by: "bank", bal: true }); });
+}
+const payPending = () => Object.values(S.pay || {}).filter(x => x.got && !x.bal && x.amt > 0);
+function payTick() {
+  Object.entries(S.pay).forEach(([k, x]) => {
+    if (k < iso(addDays(today, -60))) { delete S.pay[k]; return; }
+    if (!x.got || x.bal) return;
+    // the balance went up by about the paycheck, or it's been days: it must be in there by now
+    if ((x.amt && S.balance - x.balWas >= x.amt * 0.9) || (today - parse(x.got)) / DAY > 4) x.bal = true;
+  });
+}
+/** New schedule: forget what was matched to the old one */
+function payReset() { S.pay = {}; S.paySince = iso(today); }
+function gotPaid(k) {
+  let found = null;
+  if (bankLinked()) {   // the deposit may already be here under a name that wasn't recognized
+    const p = parse(k), w = payWindow();
+    found = S.income.filter(x => x.bank && x.amount >= 50 && !PAY_NOT.test(x.src || "") && (p - parse(x.date)) / DAY <= w.early && (parse(x.date) - p) / DAY <= w.late).sort((a, b) => b.amount - a.amount)[0];
+  }
+  if (found) { settlePay(k, { got: found.date, amt: found.amount, src: found.src, by: "hand", bal: true }); if (payWords(found.src).length) S.payer = found.src; }
+  else settlePay(k, { got: iso(today), amt: S.payAmt || 0, src: "", by: "hand", bal: !S.payAmt });
+  commit();
+}
+const PAY_JOKES = {
+  early: ["Your direct deposit understood the assignment.", "POV: your paycheck couldn't wait to see you either.", "Money texted \"I'm outside.\"", "The early bird gets the direct deposit.", "Wallet status: no longer decorative."],
+  today: ["Refreshing your bank app every 5 minutes: a love story.", "Act natural. It can sense fear.", "Paycheck status: \"omw\" (still getting dressed)."],
+  late: ["Paycheck status: \"omw\" (has not left the house).", "Loading paycheck... 99%", "Payday said \"new phone, who dis?\"", "Nobody: ... Your bank app: still nothing."],
+  finally: ["Look who finally showed up.", "Fashionably late, but it brought money.", "It said traffic was crazy."],
+  ontime: ["Right on time. We love a professional.", "Bills: \"hey bestie.\"", "You and your paycheck: reunited."]
+};
+const payJoke = (mood, k) => { const l = PAY_JOKES[mood]; return l[Math.abs(Math.round(parse(k) / DAY)) % l.length]; };
+/** The coin, with a mood: sunglasses (early), party hat and a side-eye (late), happy (on time) */
+function payCoin(mood) {
+  const cool = mood === "early" || mood === "ontime" || mood === "finally", ink = "#022c28";
+  const eyes = mood === "early" ? `<path d="M15 33h38v3q-1 10-9 10t-9-9h-2q-1 9-9 9t-9-10z" fill="#0b1110"/><path d="M20 36l5 6M40 36l5 6" stroke="#fff" stroke-width="2" opacity=".6" stroke-linecap="round"/>`
+    : cool ? `<path d="M21 39q4-6 8 0M39 39q4-6 8 0" fill="none" stroke="${ink}" stroke-width="3.4" stroke-linecap="round"/>`
+    : `<circle cx="25" cy="38" r="6" fill="#fff"/><circle cx="43" cy="38" r="6" fill="#fff"/><circle cx="28" cy="39" r="3" fill="${ink}"/><circle cx="46" cy="39" r="3" fill="${ink}"/><path d="M19 29l11 2M38 31l11-2" stroke="${ink}" stroke-width="3" stroke-linecap="round"/>`;
+  const mouth = cool ? `<path d="M24 51q10 10 20 0" fill="none" stroke="${ink}" stroke-width="3.4" stroke-linecap="round"/>` : `<path d="M27 55q7-4 14 1" fill="none" stroke="${ink}" stroke-width="3.4" stroke-linecap="round"/>`;
+  const hat = cool ? "" : `<path d="M24 18L39 1l7 20z" fill="#f472b6"/><path d="M29 12l13 3M33 7l8 2" stroke="#fbbf24" stroke-width="2.6"/><circle cx="39" cy="2.500" r="3" fill="#fbbf24"/>`;
+  const extra = cool ? `<path d="M6 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2zM71 6l1.500 3.500L76 11l-3.500 1.500L71 16l-1.500-3.500L66 11l3.500-1.500z" fill="#fbbf24"/>` : `<circle cx="66" cy="18" r="8.500" fill="#0b1110" stroke="#fbbf24" stroke-width="2.400"/><path d="M66 13v5l4 2" fill="none" stroke="#fbbf24" stroke-width="2.200" stroke-linecap="round"/>`;
+  return `<svg viewBox="0 0 78 78" aria-hidden="true"><g class="${cool ? "hop" : "nod"}"><circle cx="41" cy="46" r="27" fill="#0f766e"/><circle cx="34" cy="43" r="27" fill="#2dd4bf"/>${eyes}${mouth}${hat}</g>${extra}</svg>`;
+}
+const nDays = n => `${n} day${n === 1 ? "" : "s"}`;
+function renderPay() {
+  const card = $("payCard"), P = payState(), soon = P.next && Math.round((P.next - today) / DAY);
+  // Settings: say so by hand, from a few days before payday
+  $("payEarlyRow").hidden = S.sample || !(P.waiting || P.ask || (soon && soon <= payWindow().early));
+  if (S.sample) { card.hidden = true; return; }
+  const show = (mood, title, joke, text, btns) => {
+    const html = `<div class="pay-top">${payCoin(mood)}<div><b>${title}</b>${joke ? `<div class="pay-joke">${esc(joke)}</div>` : ""}</div></div><div>${text}</div><div class="row">${btns}</div>`;
+    if (card.dataset.html !== html) { card.innerHTML = html; card.dataset.html = html; }   // same card: don't restart the animation
+    card.hidden = false;
+  };
+  const gotIt = Object.entries(S.pay).filter(([k, x]) => x.got && (!x.ok || (!x.bal && !bankLinked() && x.amt > 0)) && (today - parse(x.got)) / DAY <= 3).sort((a, b) => a[0] < b[0] ? 1 : -1)[0];
+  if (P.waiting) {
+    const k = iso(P.last), n = Math.round((today - P.last) / DAY);
+    const held = "Until it lands, only bills due by today are counted.", lag = bankLinked() ? " Your bank can take a day to show it." : "";
+    const btns = `<button class="btn sm" type="button" data-paygot="${k}">I got paid</button>`;
+    if (n === 0 || (n === 1 && bankLinked() && !notifOn())) show("today", n ? "Waiting on your paycheck" : "It's payday!", payJoke("today", k), `No paycheck seen yet.${lag} ${held}`, btns);
+    else if (n <= 2) show("late", "Oops, looks like your job's a little late to the party", payJoke("late", k), `Your ${short(P.last)} paycheck hasn't shown up yet.${lag} ${held}`, btns);
+    else show("late", "Your paycheck still isn't in", "", `It was due ${short(P.last)}, ${nDays(n)} ago. It may be worth checking with your job. ${held}`, btns);   // by now it's not funny
+    return;
+  }
+  if (gotIt) {
+    const [k, x] = gotIt, off = Math.round((parse(k) - parse(x.got)) / DAY), np = P.next;
+    const amt = x.amt ? `${fmt(x.amt)}${x.src ? " from " + esc(x.src) : ""}` : "Your paycheck";
+    const covers = np ? ` Your leftover now covers bills until ${short(np)}.` : "";
+    const bal = !x.bal && x.amt > 0 ? (bankLinked() ? " It's counted now, and your bank balance will catch up at the next sync." : " Is it in your balance here yet?") : "";
+    const btns = !x.bal && x.amt > 0 && !bankLinked() ? `<button class="btn ghost sm" type="button" data-payin="${k}">Already in there</button><button class="btn sm" type="button" data-payadd="${k}">Add ${fmt(x.amt)}</button>`
+      : `<button class="btn ghost sm" type="button" data-payundo="${k}">Not my paycheck</button><button class="btn sm" type="button" data-payok="${k}">Nice</button>`;
+    if (off > 0) show("early", "You got paid early!", payJoke("early", k), `${amt} landed ${nDays(off)} before your ${short(parse(k))} payday.${covers}${bal}`, btns);
+    else if (off < 0) show("finally", "Better late than never!", payJoke("finally", k), `${amt} landed ${nDays(-off)} after your ${short(parse(k))} payday.${covers}${bal}`, btns);
+    else show("ontime", "Payday!", payJoke("ontime", k), `${amt} is in.${covers}${bal}`, btns);
+    return;
+  }
+  if (P.ask) {
+    const k = iso(P.last);
+    show("today", iso(today) === k ? "It's payday! Did you get paid?" : "Did you get paid?", payJoke("today", k), `Your ${short(P.last)} paycheck is expected. If it's running late, Shadow Coin will hold off on counting next period's bills.`,
+      `<button class="btn ghost sm" type="button" data-paywait="${k}">Not yet</button><button class="btn sm" type="button" data-paygot="${k}">I got paid</button>`);
+    return;
+  }
+  card.hidden = true;
+}
+$("payCard").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const d = b.dataset, k = d.paygot || d.payok || d.payundo || d.payadd || d.payin || d.paywait, x = S.pay[k];
+  if (d.paygot) gotPaid(k);
+  else if (d.paywait) { S.pay[k] = { wait: true }; commit("OK, waiting on it"); }
+  else if (!x) return;
+  else if (d.payok) { x.ok = true; commit(); }
+  else if (d.payadd) { S.balance = Math.round((S.balance + x.amt) * 100) / 100; x.bal = true; x.ok = true; commit(`Added ${fmt(x.amt)}`); }
+  else if (d.payin) { x.bal = true; x.ok = true; commit("Got it"); }
+  else if (d.payundo) {
+    if (x.amt && x.by !== "hand") { S.payNot = [...S.payNot, { amt: x.amt, date: x.got }].slice(-20); if (x.src && x.src === S.payer) S.payer = ""; }
+    delete S.pay[k]; commit("OK, still waiting on your paycheck");
+  }
+});
+$("payEarlyBtn").addEventListener("click", () => { const p = upcomingPay(), q = payState(); closeSheet("settingsSheet"); gotPaid(iso(q.ask ? q.last : p)); window.scrollTo(0, 0); });
+
 /* ---------- Chime notifications: log purchases and deposits from Chime's alerts ---------- */
 const canNotif = () => !!(window.Android && window.Android.notifAccess);
 const notifOn = () => { try { return canNotif() && window.Android.notifAccess(); } catch (e) { return false; } };
@@ -1518,8 +1723,9 @@ function parseAlert(title, text) {
   if (!m) { out.skip = bal ? "balance only" : "no amount"; return out; }
   out.amount = parseFloat(m[1].replace(/,/g, ""));
   const inc = /(deposit|received|sent you|paid you|refund|credited|cash ?back|added to your|arrived|transfer from)/i.test(low);
-  const spend = /(spent|purchase|charged|withdr|debit|you sent|you paid|payment (of|to)|transaction|card was used|at an? atm)/i.test(low);
-  out.kind = inc && !spend ? "in" : "out";
+  const payIn = /direct deposit|payroll|paycheck|you got paid/i.test(low);
+  const spend = !payIn && /(spent|purchase|charged|withdr|debit|you sent|you paid|payment (of|to)|transaction|card was used|at an? atm)/i.test(low);
+  out.kind = payIn || (inc && !spend) ? "in" : "out";
   const who = all.match(/\b(?:at|to|from)\s+([A-Za-z0-9*'&][^.!,]{1,40}?)(?=\s+(?:on|with|using|for|was|has|is)\b|[.!,]|$)/i);
   out.name = who ? who[1].trim() : (out.kind === "in" ? "Chime deposit" : "Chime purchase");
   return out;
@@ -1674,6 +1880,7 @@ function processNotifs() {
     const p = parseAlert(n.title || "", n.text || "");
     const date = new Date(n.at || Date.now()); date.setHours(0, 0, 0, 0);
     let result = p.skip || "";
+    const check = !p.skip && p.kind === "in" && paycheckIn({ amt: p.amount, text: p.all, name: p.name, date, by: "alert", bal: !bankLinked() && p.balance != null, logged: !bankLinked() });
     if (p.balance != null && !bankLinked()) { S.balance = p.balance; result = result || "balance"; }
     // Chime can send two alerts for one purchase (the purchase, and SpotMe covering it)
     const twin = !p.skip && p.kind === "out" && (S.notif.last || []).some(x => x.a === p.amount && x.spot !== p.spot && Math.abs(x.at - n.at) < 30 * 60000);
@@ -1681,7 +1888,7 @@ function processNotifs() {
     if (twin) result = "same purchase as another alert";
     else if (!p.skip && !bankLinked()) {
       const a = Math.round(p.amount * 100) / 100, low = " " + p.all.toLowerCase() + " ", name = p.name.slice(0, 40);
-      if (p.kind === "in") { S.income.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), src: name, notif: 1 }); res.inc++; result = "income " + fmt(a); }
+      if (p.kind === "in") { S.income.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), src: name, notif: 1 }); res.inc++; result = (check ? "paycheck " : "income ") + fmt(a); }
       else {
         const hit = settleBill(low, a, date, true);
         if (hit) { if (!hit.already) res.paid++; result = hit.b.name + (hit.already ? " was already paid" : " paid"); }
@@ -1689,7 +1896,7 @@ function processNotifs() {
         else if (GROC_WORDS.some(w => low.includes(w))) { S.groceries.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), store: name }); res.groc++; result = "grocery " + fmt(a); }
         else { S.inbox.push({ id: "n" + uid(), date: iso(date), amount: a, desc: name }); res.inbox++; result = "to sort " + fmt(a); }
       }
-    } else if (!p.skip && bankLinked()) result = alertPaysBill(p, date, res) || "skipped (bank link handles it)";
+    } else if (!p.skip && bankLinked()) result = check ? "paycheck " + fmt(p.amount) : alertPaysBill(p, date, res) || "skipped (bank link handles it)";
     S.notif.recent.unshift({ at: n.at, text: p.all.slice(0, 140), result: result || "ignored" });
   });
   S.notif.recent = S.notif.recent.slice(0, 10);
@@ -1756,8 +1963,8 @@ $("heroToggle").addEventListener("click", e => {
   e.currentTarget.setAttribute("aria-expanded", open);
   $("heroPanel").hidden = !open;
 });
-$("payFreq").addEventListener("change", e => { S.payFreq = e.target.value; commit("Pay schedule updated"); });
-$("payAnchor").addEventListener("change", e => { S.payAnchor = e.target.value; commit(); });
+$("payFreq").addEventListener("change", e => { S.payFreq = e.target.value; payReset(); commit("Pay schedule updated"); });
+$("payAnchor").addEventListener("change", e => { S.payAnchor = e.target.value; payReset(); commit(); });
 $("gBudget").addEventListener("input", e => { S.groceryBudget = num(e.target.value); save(); renderSummary(); });
 $("gasBudget").addEventListener("input", e => { S.gasBudget = num(e.target.value); save(); renderSummary(); });
 $("remindTime").addEventListener("change", e => { S.remindTime = e.target.value || "09:00"; commit("Reminders updated"); });
@@ -2497,7 +2704,7 @@ function autoBackup(force) {
 /* ---------- savings: cover a shortfall, then pay savings back ---------- */
 function paybackReserved() {
   if (!S.payback) return 0;
-  return S.payback.items.filter(x => !x.done && parse(x.date) <= today).reduce((a, x) => a + x.amt, 0);
+  return S.payback.items.filter(x => !x.done && payArrived(x.date)).reduce((a, x) => a + x.amt, 0);
 }
 const _money = money;
 money = function () {
@@ -2507,12 +2714,14 @@ money = function () {
   // said yes to using savings, but the bank's balance doesn't show the transfer yet: keep counting it
   M.fromSav = S.cover && !S.cover.bal ? S.cover.amt : 0;
   M.left += M.fromSav;
+  M.payIn = payPending().reduce((a, x) => a + x.amt, 0);   // landed, but the balance doesn't show it yet
+  M.left += M.payIn;
   return M;
 };
 // paydays after the next one, with each pay period's spare money (paycheck minus bills, budgets and planned buys)
 function payPeriods(n) {
   const out = [];
-  let d = nextPayday(); if (!d) return out;
+  let d = upcomingPay(); if (!d) return out;
   const pays = [d];
   for (let i = 1; i <= 400 && pays.length < n + 1; i++) { const x = addDays(d, i); if (isPayday(x)) pays.push(x); }
   const daily = (S.groceryBudget + S.gasBudget) * 12 / 365;
@@ -2540,7 +2749,7 @@ function buildPayback(amount) {
   }
   // no paycheck amount: split evenly over the next 4 paydays
   const per = Math.ceil(amount / 4 * 100) / 100;
-  let d = nextPayday();
+  let d = upcomingPay();
   for (let i = 0; i < 4 && d && left > 0.004; i++) {
     const put = Math.min(per, left);
     items.push({ date: iso(d), amt: put, done: false }); left = Math.round((left - put) * 100) / 100;
@@ -2560,7 +2769,7 @@ function renderCover() {
   }
   // an answer lasts until payday, unless they end up shorter than when they answered
   const answered = ans && iso(today) < ans.until && short_ <= ans.short + 1;
-  const show = short_ > 0 && sav > 0.004 && !answered;
+  const show = short_ > 0 && sav > 0.004 && !answered && !payState().waiting;   // a late paycheck is no reason to dip into savings yet
   $("coverCard").hidden = !show;
   if (show) {
     const use = Math.min(short_, sav);
@@ -2570,7 +2779,7 @@ function renderCover() {
 const coverUntil = () => iso(nextPayday() || addDays(today, 14));
 /** At payday the answer ends. If the bank shows the money never left savings, there's nothing to pay back either. */
 function coverExpire() {
-  const c = S.cover; if (!c) return;
+  const c = S.cover; if (!c || payState().waiting) return;
   if (iso(today) < (c.until ||= iso(addDays(parse(c.date), 10)))) return;
   if (!c.sav && !c.moved && savingsAccount()) S.payback = c.payback;
   S.cover = null; save();
@@ -2631,7 +2840,7 @@ function renderPayback() {
   const P = S.payback, open = P && P.items.filter(x => !x.done);
   $("paybackWrap").hidden = !(open && open.length);
   if (!open || !open.length) { if (P) S.payback = null; return; }
-  const due = open.filter(x => parse(x.date) <= today), later = open.filter(x => parse(x.date) > today);
+  const due = open.filter(x => payArrived(x.date)), later = open.filter(x => !payArrived(x.date));
   const leftTotal = open.reduce((a, x) => a + x.amt, 0);
   $("paybackBox").innerHTML = `
     <div class="split"><span>Still to pay back</span><span class="num">${fmt(leftTotal)}</span></div>
@@ -2741,6 +2950,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Paid early or late?", "Shadow Coin now notices when your paycheck lands, early or late, and adjusts what you have left. Your normal schedule stays the same."],
   ["Reminders", "Fixed a bug where opening or updating the app right when a reminder was due could make it disappear."],
   ["Bills marked paid faster", "With your bank linked, Chime alerts now mark bills paid right away. When the charge posts, the bill shows Confirmed by bank."],
   ["Bill amounts update themselves", "Shadow Coin can read new-bill alerts, like your power company's, and change the amount. It's off until you turn it on in Settings → Alerts from other apps."],
@@ -2794,6 +3004,7 @@ function setupSave() {
     S.payFreq = $("suFreq").value; S.payAmt = num($("suPay").value);
     if ($("suAnchor").value) S.payAnchor = $("suAnchor").value;
     if (S.payFreq !== "semimonthly" && !S.payAnchor) { toast("Pick a recent payday"); return false; }
+    payReset();
   }
   if (stepI === 3) {
     const name = $("suBName").value.trim(), amt = num($("suBAmt").value), d = parse($("suBDate").value);
@@ -3182,6 +3393,7 @@ const _renderSummary = renderSummary;
 renderSummary = function () {
   _renderSummary();
   const M = money();
+  if (M.payIn) $("math").insertAdjacentHTML("beforeend", `<div><span>Paycheck (not in your balance yet)</span><span class="num">+${fmt(M.payIn)}</span></div>`);
   if (M.fromSav) $("math").insertAdjacentHTML("beforeend", `<div><span>From savings (waiting on transfer)</span><span class="num">+${fmt(M.fromSav)}</span></div>`);
   if (M.payback) $("math").insertAdjacentHTML("beforeend", `<div><span>Paying savings back</span><span class="num">−${fmt(M.payback)}</span></div>`);
   if (S.savings > 0.004) $("math").insertAdjacentHTML("beforeend", `<div class="sub"><span>Savings (kept separate)</span><span class="num" style="color:var(--muted)">${fmt(S.savings)}</span></div>`);
@@ -3193,13 +3405,14 @@ function ensureState() {
   S.prices ||= {}; S.deals ||= {}; S.list ||= []; S.notif ||= { recent: [] };
   S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= []; S.calc.coupons ||= [];
   S.kroger ||= { id: "", secret: "", zip: "", loc: "", locName: "", token: "", exp: 0 };
+  S.pay ||= {}; S.payNot ||= []; S.paySince ||= iso(today); S.payer ||= "";
   S.savings ??= 0; S.payback ??= null; S.cover ??= null; S.early ||= []; S.billAlerts ??= false; S.billLinks ||= {}; S.billAsk ||= []; S.billSeen ||= [];
 }
 const _render = render;
 render = function () {
-  ensureState(); coverExpire();
+  ensureState(); payDetect = bankLinked() || notifOn(); payTick(); coverExpire();
   _render();
-  renderBillAsk(); syncBillAlerts();
+  renderPay(); renderBillAsk(); syncBillAlerts();
   if (document.activeElement !== $("savingsIn")) $("savingsIn").value = S.savings || "";
   const fromBank = savingsAccount();
   $("savingsIn").disabled = !!fromBank;
