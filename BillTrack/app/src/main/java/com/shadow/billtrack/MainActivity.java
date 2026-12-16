@@ -399,30 +399,40 @@ public class MainActivity extends Activity {
     private void chooseIcon(String name) {
         boolean known = false;
         for (String n : ICONS) if (n.equals(name)) known = true;
-        if (known) getSharedPreferences("billtrack", MODE_PRIVATE).edit().putString("icon", name).putBoolean("iconPending", true).apply();
+        if (known) getSharedPreferences("billtrack", MODE_PRIVATE).edit().putString("icon", name).commit();
     }
 
-    /** Switches the launcher icon once the app is in the background. */
+    /**
+     * Makes the launcher icon match the chosen one. Runs every time the app goes to the background and compares with what
+     * Android really has, so a switch that got cut off (app closed, update, restored settings) fixes itself next time.
+     */
     private void applyPendingIcon() {
-        android.content.SharedPreferences sp = getSharedPreferences("billtrack", MODE_PRIVATE);
-        if (!sp.getBoolean("iconPending", false)) return;
-        // saved right away (commit), because Android may close the app during the switch
-        sp.edit().putBoolean("iconPending", false).commit();
-        String name = sp.getString("icon", "teal");
-        // enable the new one first so the app always has a launcher entry
-        setIconEnabled(name, true);
-        for (String n : ICONS) if (!n.equals(name)) setIconEnabled(n, false);
+        String name = getSharedPreferences("billtrack", MODE_PRIVATE).getString("icon", "teal");
+        boolean wrong = false;
+        for (String n : ICONS) if (iconOn(n) != n.equals(name)) wrong = true;
+        if (!wrong) return;
+        PackageManager pm = getPackageManager();
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {   // all in one step: the app can't be closed halfway, and the home screen hears about it once
+                java.util.List<PackageManager.ComponentEnabledSetting> all = new java.util.ArrayList<>();
+                for (String n : ICONS) all.add(new PackageManager.ComponentEnabledSetting(iconName(n), iconState(n.equals(name)), PackageManager.DONT_KILL_APP));
+                pm.setComponentEnabledSettings(all);
+                return;
+            }
+        } catch (Exception ignored) {}
+        // older Android: enable the new one first so the app always has a launcher entry
+        if (!iconOn(name)) pm.setComponentEnabledSetting(iconName(name), iconState(true), PackageManager.DONT_KILL_APP);
+        for (String n : ICONS) if (!n.equals(name) && iconOn(n)) pm.setComponentEnabledSetting(iconName(n), iconState(false), PackageManager.DONT_KILL_APP);
     }
 
-    private void setIconEnabled(String name, boolean on) {
-        PackageManager pm = getPackageManager();
-        ComponentName c = new ComponentName(this, "com.shadow.billtrack.Icon_" + name);
-        int now = pm.getComponentEnabledSetting(c);
-        boolean isOn = now == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                || (now == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && "teal".equals(name)); // teal is the manifest default
-        if (isOn == on) return;
-        pm.setComponentEnabledSetting(c, on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+    private ComponentName iconName(String n) { return new ComponentName(this, "com.shadow.billtrack.Icon_" + n); }
+
+    private static int iconState(boolean on) { return on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED; }
+
+    private boolean iconOn(String n) {
+        int now = getPackageManager().getComponentEnabledSetting(iconName(n));
+        return now == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                || (now == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && "teal".equals(n)); // teal is the manifest default
     }
 
     /** True while a screen the app opened itself (file or image picker, phone PIN) is in front. */
@@ -480,6 +490,10 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String takeNotifs() { return ChimeListener.take(ctx); }
+
+        /** New-bill alerts from other apps and texts, on or off */
+        @JavascriptInterface
+        public void setBillAlerts(boolean on) { ChimeListener.setBills(ctx, on); }
 
         /** Opens a web link (e.g. the donation page) in the phone's browser */
         @JavascriptInterface

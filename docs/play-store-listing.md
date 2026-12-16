@@ -84,7 +84,7 @@ MAKE IT YOURS
 
 ## Permission declarations Google may ask about
 
-- **Notification access:** "Reads purchase and balance alerts from the user's banking app, on device only, to log spending and bill payments automatically. The user turns it on themselves and can turn it off at any time."
+- **Notification access:** "Reads purchase and balance alerts from the user's banking app, on device only, to log spending and bill payments automatically. If the user turns on a separate switch, also reads new-bill alerts from other apps and company text numbers to update bill amounts. The user turns it on themselves and can turn it off at any time."
 - **Notifications:** bill due-date and payday reminders.
 - The Play version doesn't include the self-updater or the install-packages permission.
 

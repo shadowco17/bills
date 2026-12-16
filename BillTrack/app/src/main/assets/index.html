@@ -296,7 +296,8 @@ form.add > * { min-width: 0; }
 
   <div class="cover-card" id="coverCard" hidden role="status">
     <div id="coverMsg"></div>
-    <div class="row"><button class="btn ghost sm" id="coverHide" type="button">Not now</button><button class="btn sm" id="coverOpen" type="button">Preview using savings</button></div>
+    <div class="row" id="coverAskRow"><button class="btn ghost sm" id="coverHide" type="button">Not now</button><button class="btn sm" id="coverOpen" type="button">Preview using savings</button></div>
+    <div class="row" id="coverDoneRow" hidden><button class="btn ghost sm" id="coverUndo" type="button">Undo</button><button class="btn sm" id="coverMoved" type="button">I moved it</button></div>
   </div>
 
   <div class="cover-card" id="betaCard" hidden role="status" style="border-color:var(--teal-deep);background:var(--surface-2)">
@@ -321,6 +322,7 @@ form.add > * { min-width: 0; }
   </nav>
 
   <section id="overview">
+    <div id="askWrap" hidden style="display:grid;gap:10px"></div>
     <div id="inboxWrap" class="inbox" hidden style="display:grid;gap:10px">
       <h2 id="inboxTitle">From your bank</h2>
       <div class="list" id="inboxList"></div>
@@ -496,7 +498,7 @@ form.add > * { min-width: 0; }
       <button class="btn ghost" id="testNotif" type="button">Send a test notification</button>
     </div>
     <div class="group" id="notifWrap">
-      <h2>Chime notifications</h2>
+      <h2>Alerts from other apps</h2>
       <div id="notifBox" style="display:grid;gap:10px"></div>
     </div>
     <div class="group">
@@ -595,6 +597,7 @@ form.add > * { min-width: 0; }
       <div class="field" id="bCountField"><label for="bCount">Number of payments</label><input id="bCount" type="number" min="1" max="120" placeholder="No end"></div>
       <div class="field full"><label for="bMatch">Bank match word (optional)</label><input id="bMatch" placeholder="Word on your bank statement, e.g. KLARNA"></div>
     </div>
+    <div class="upd-row" id="bPaidRow"><span id="bPaidLbl">Already paid</span><button class="check" id="bPaid" type="button" aria-pressed="false" aria-labelledby="bPaidLbl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
     <p class="note" id="bPreview"></p>
     <div class="row">
       <button class="btn" type="submit" style="flex:1">Save bill</button>
@@ -792,8 +795,14 @@ function occsBetween(b, from, to) {
 const nextOcc = (b, from) => occsBetween(b, from, addDays(from, 800))[0] || null;
 const isPaidK = (b, k) => (b.paid || []).includes(k);
 function itemFor(b, k, d) {
-  const cur = b.cur && b.cur.k === k ? b.cur.amount : null;
+  const cur = b.cur && b.cur.k === k ? b.cur.amount : b.amts?.[k] ?? null;
   return { b, k, due: d, paid: isPaidK(b, k), cur, amt: cur ?? b.amount };
+}
+// set one payment's real amount, and keep the amounts already set for other payments
+function setCur(b, k, amount) {
+  if (b.cur && b.cur.k !== k) (b.amts ||= {})[b.cur.k] = b.cur.amount;
+  if (b.amts) delete b.amts[k];
+  b.cur = amount == null ? null : { k, amount };
 }
 // this month's payments, plus anything older that is still unpaid
 function viewItems() {
@@ -1076,12 +1085,64 @@ function matchWord(b) {
   if (b.match) return b.match.toLowerCase().trim();
   return (b.name.toLowerCase().split(/[^a-z0-9]+/).find(w => w.length >= 3) || "");
 }
+// the bill's match text, or every real word in it ("Google Google*One 14 M" also matches "Google One")
+const MATCH_SKIP = new Set(["the","and","pos","debit","purchase","card","payment","com","www","inc","llc"]);
+function nameHits(b, low) {
+  const w = matchWord(b);
+  if (w && low.includes(w)) return true;
+  const words = [...new Set(String(b.match || "").toLowerCase().split(/[^a-z0-9]+/))].filter(x => x.length >= 3 && /[a-z]/.test(x) && !MATCH_SKIP.has(x));
+  return words.length > 0 && words.every(x => new RegExp("\\b" + x + "\\b").test(low));
+}
+// a payment marked paid before the bank posted it: remembered so the charge isn't counted again when it posts
+function noteEarly(b, k, amt) {
+  S.early = (S.early || []).filter(x => x.at > Date.now() - 12 * DAY && !(x.b === b.id && x.k === k));
+  S.early.push({ b: b.id, k, amt, at: Date.now() });
+}
+// who saw the payment: a Chime alert first, then the bank once the charge posts
+function noteHow(b, k, by, amt, date, seen) { (b.how ||= {})[k] = { by, amt, date: iso(date), at: Date.now(), seen: !!seen }; }
+function howText(b, k) {
+  const h = b.how && b.how[k]; if (!h) return "";
+  if (h.by === "bank") return "Confirmed by bank";
+  if (!bankLinked()) return "Seen in Chime alert";
+  return Date.now() - h.at > 7 * DAY ? "Bank hasn't shown this after 7 days, check that it went through" : "Seen in Chime alert, waiting for bank";
+}
+/** Finds the bill a charge pays and marks it. Returns the bill, whether it was already marked, or null. */
+function settleBill(low, a, date, fromAlert) {
+  if (fromAlert && bankLinked()) {   // the bank posted it before this alert was read: don't pay the next one too
+    for (const b of S.bills) for (const [k, h] of Object.entries(b.how || {})) {
+      const gap = Math.round((parse(h.date) - date) / DAY);
+      if (h.by === "bank" && !h.seen && isPaidK(b, +k) && Math.abs(h.amt - a) < 0.01 && gap >= -1 && gap <= 6) { h.seen = true; return { b, already: true }; }
+    }
+  }
+  const hit = matchBill(low, a, date);
+  let e = null;
+  (S.early || []).forEach(x => {
+    const b = S.bills.find(y => y.id === x.b); if (!b || !isPaidK(b, x.k)) return;
+    const days = (date - x.at) / DAY; if (days < -7 || days > 10) return;
+    if (!(Math.abs(a - x.amt) < 0.01 || (nameHits(b, low) && Math.abs(a - x.amt) <= Math.max(1, x.amt * 0.1)))) return;
+    const gap = Math.abs(occDate(b, x.k) - date) / DAY;
+    if (!e || gap < e.gap) e = { x, b, gap };
+  });
+  if (e && (!hit || e.gap <= hit.gap)) {
+    if (!(fromAlert && bankLinked())) S.early = S.early.filter(x => x !== e.x);   // the bank's own copy is still coming
+    const was = e.b.how && e.b.how[e.x.k];
+    noteHow(e.b, e.x.k, fromAlert ? "alert" : "bank", a, date, !!was);
+    if (Math.abs(e.x.amt - a) >= 0.01 && e.b.unit === "month") setCur(e.b, e.x.k, a);
+    return { b: e.b, already: true, confirmed: !fromAlert };
+  }
+  if (!hit) return null;
+  hit.b.paid.push(hit.k);
+  if (Math.abs(hit.exp - a) >= 0.01 && hit.b.unit === "month") setCur(hit.b, hit.k, a);
+  noteHow(hit.b, hit.k, fromAlert ? "alert" : "bank", a, date);
+  if (fromAlert && bankLinked()) noteEarly(hit.b, hit.k, a);
+  return { b: hit.b, already: false };
+}
 function matchBill(low, a, date) {
   let best = null;
   S.bills.forEach(b => occsBetween(b, addDays(date, -20), addDays(date, 12)).forEach(o => {
     if (isPaidK(b, o.k)) return;
-    const exp = itemFor(b, o.k, o.d).amt, w = matchWord(b), gap = Math.abs(o.d - date) / DAY;
-    const nameHit = w && low.includes(w), amtOk = Math.abs(a - exp) <= Math.max(1, exp * 0.1);
+    const exp = itemFor(b, o.k, o.d).amt, gap = Math.abs(o.d - date) / DAY;
+    const nameHit = nameHits(b, low), amtOk = Math.abs(a - exp) <= Math.max(1, exp * 0.1);
     const exact = Math.abs(a - exp) < 0.01 && gap <= 5;
     if ((nameHit && amtOk) || exact) { if (!best || gap < best.gap) best = { b, k: o.k, exp, gap }; }
   }));
@@ -1106,12 +1167,8 @@ function processTxns(txns) {
     if (!(amt < 0)) return;
     const a = Math.round(-amt * 100) / 100;
     const low = " " + desc.toLowerCase() + " ";
-    const hit = matchBill(low, a, date);
-    if (hit) {
-      hit.b.paid.push(hit.k);
-      if (Math.abs(hit.exp - a) >= 0.01 && hit.b.unit === "month") hit.b.cur = { k: hit.k, amount: a };
-      res.paid++; return;
-    }
+    const hit = settleBill(low, a, date);
+    if (hit) { if (!hit.already) res.paid++; else if (hit.confirmed) res.conf = (res.conf || 0) + 1; return; }
     if (date < ms || date < linked) return;   // only log spending from this month, after linking
     const name = cleanDesc(desc);
     if (GAS_WORDS.some(w => low.includes(w))) { S.gas.push({ id: uid(), amount: a, gallons: 0, month: monthKey(date), date: iso(date), station: name, bank: t.id }); res.gas++; return; }
@@ -1145,9 +1202,12 @@ async function bankSync(manual) {
       if (!isNaN(bal)) S.balance = Math.round(bal * 100) / 100;
       res = processTxns(acct.transactions || []);
     }
+    coverAfterSync(!!(sav && !isNaN(sav.bal)), !!acct);
+    // savings isn't linked: look for the transfer arriving in checking instead
+    if (S.cover && !sav && acct && (acct.transactions || []).some(t => Math.abs(parseFloat(t.amount) - S.cover.amt) < 0.01 && iso(new Date(t.posted * 1000)) >= S.cover.date)) S.cover = null;
     S.bank.lastSync = Date.now();
     S.bank.error = (data.errors || []).filter(e => !/date range/i.test(e)).join(" ");
-    const parts = [res.paid && `${res.paid} bill${res.paid > 1 ? "s" : ""} paid`, res.groc && `${res.groc} grocery`, res.gas && `${res.gas} gas`, res.inc && `${res.inc} deposit${res.inc > 1 ? "s" : ""}`, res.inbox && `${res.inbox} to review`].filter(Boolean);
+    const parts = [res.paid && `${res.paid} bill${res.paid > 1 ? "s" : ""} paid`, res.conf && `${res.conf} payment${res.conf > 1 ? "s" : ""} confirmed`, res.groc && `${res.groc} grocery`, res.gas && `${res.gas} gas`, res.inc && `${res.inc} deposit${res.inc > 1 ? "s" : ""}`, res.inbox && `${res.inbox} to review`].filter(Boolean);
     commit(parts.length ? "Bank synced: " + parts.join(", ") : manual ? "Bank synced" : "");
   } catch (e) {
     S.bank.error = e.message; save(); render();
@@ -1185,6 +1245,8 @@ function billRow(it, editable) {
   else if (days <= 3) { cls = "soon"; chip = `<span class="chip warn">${days === 0 ? "Today" : "in " + days + "d"}</span>`; }
   let meta = `Due ${short(d)} · ${counterText(b, it.k)}`;
   if (it.cur != null && Math.abs(it.cur - b.amount) >= 0.005) meta += ` · usual ${fmt(b.amount)}`;
+  const how = it.paid ? howText(b, it.k) : "";
+  if (how) meta += `<br><span style="color:var(${/hasn't/.test(how) ? "--warn" : "--teal"})">${how}</span>`;
   let extra = "";
   if (editable && b.unit === "month" && !it.paid) {
     const diff = it.cur == null ? 0 : it.cur - b.amount;
@@ -1449,7 +1511,9 @@ function parseAlert(title, text) {
   const bal = all.match(/balance[^$\d]{0,30}?([-−–]|\()?\s?\$\s?([-−–])?\s?([\d,]+\.\d{2})/i);
   if (bal) out.balance = parseFloat(bal[3].replace(/,/g, "")) * (bal[1] || bal[2] ? -1 : 1);
   if (/declin|fail|reverse|pending refund|security|verify|code is|log ?in/i.test(low)) { out.skip = "not a purchase"; return out; }
-  const m = all.replace(bal ? bal[0] : "\u0000", " ").match(/\$\s?([\d,]+\.\d{2})/);
+  out.spot = /spot ?me/i.test(low);
+  // "$1.99 of your $5.00 purchase at X was taken care of by SpotMe": the purchase is the second amount
+  const m = all.match(/of your \$\s?([\d,]+\.\d{2}) (?:purchase|transaction)/i) || all.replace(bal ? bal[0] : "\u0000", " ").match(/\$\s?([\d,]+\.\d{2})/);
   if (!m) { out.skip = bal ? "balance only" : "no amount"; return out; }
   out.amount = parseFloat(m[1].replace(/,/g, ""));
   const inc = /(deposit|received|sent you|paid you|refund|credited|cash ?back|added to your|arrived|transfer from)/i.test(low);
@@ -1459,6 +1523,133 @@ function parseAlert(title, text) {
   out.name = who ? who[1].trim() : (out.kind === "in" ? "Chime deposit" : "Chime purchase");
   return out;
 }
+// bank linked: alerts still mark bills paid right away. Balance and spending keep coming from the bank.
+function alertPaysBill(p, date, res) {
+  if (p.kind !== "out") return "";
+  const hit = settleBill(" " + p.all.toLowerCase() + " ", Math.round(p.amount * 100) / 100, date, true);
+  if (!hit) return "";
+  if (!hit.already) res.paid++;
+  return hit.b.name + (hit.already ? " was already paid" : " paid");
+}
+// once: alerts an older version skipped in the last few days can still mark their bill paid
+function recheckSkipped() {
+  if (S.notif.rechecked) return;
+  S.notif.rechecked = true;
+  if (!bankLinked()) return;
+  const res = { paid: 0 };
+  S.notif.recent.forEach(r => {
+    if (!/^skipped/.test(r.result) || !r.at || Date.now() - r.at > 6 * DAY) return;
+    const p = parseAlert("", r.text), date = new Date(r.at); date.setHours(0, 0, 0, 0);
+    if (!p.skip) r.result = alertPaysBill(p, date, res) || r.result;
+  });
+  commit(res.paid ? `${res.paid} bill${res.paid > 1 ? "s" : ""} marked paid from Chime alerts` : "");
+}
+
+/* ---------- bill alerts from other apps and texts: "your bill of $355.00 is ready, due 12/31" ---------- */
+function parseBillAlert(all) {
+  if (/(?:was|been|is) paid\b|payment (?:(?:was|has been|is) )?(?:received|posted|processed|successful|complete|confirmed|scheduled)|thank(?:s| you) for (?:your|paying)|\bsav(?:e|ings)\b|% off/i.test(all)) return null;
+  const t = all.replace(/minimum[^$]{0,30}\$\s?[\d,]+(?:\.\d{2})?/gi, " "), money$ = "\\$\\s?([\\d,]+(?:\\.\\d{2})?)";
+  const m = t.match(new RegExp("(?:amount|total|balance)[^$]{0,40}" + money$, "i")) || t.match(new RegExp(money$));
+  const amount = m ? parseFloat(m[1].replace(/,/g, "")) : 0;
+  if (!amount) return null;
+  let due = "";
+  const n = t.match(/\bdue\b[^.$]{0,30}?(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?/i);
+  const w = !n && t.match(/\bdue\b[^.$]{0,30}?\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})/i);
+  const mo = n ? +n[1] - 1 : w ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(w[1].toLowerCase()) / 3 : -1, day = n ? +n[2] : w ? +w[2] : 0;
+  if (mo >= 0 && mo < 12 && day >= 1 && day <= 31) {
+    const near = [-1, 0, 1].map(y => new Date(today.getFullYear() + y, mo, day)).sort((a, b) => Math.abs(a - today) - Math.abs(b - today))[0];
+    due = iso(near);
+  }
+  return { amount, due };
+}
+// puts the new amount on the payment the alert is about; future payments keep the usual amount
+function applyBillAlert(b, amount, due) {
+  const target = due ? parse(due) : addDays(today, 15);
+  const o = occsBetween(b, addDays(today, -15), addDays(today, 60)).filter(x => !isPaidK(b, x.k) && (!due || Math.abs(x.d - target) / DAY <= 20))
+    .sort((x, y) => Math.abs(x.d - target) - Math.abs(y.d - target))[0];
+  if (!o) return `${b.name}: no unpaid payment near that date`;
+  const was = itemFor(b, o.k, o.d).amt;
+  if (Math.abs(was - amount) < 0.005) return `${b.name} is already ${fmt(amount)}`;
+  setCur(b, o.k, amount);
+  return `${b.name} (${short(o.d)}) changed from ${fmt(was)} to ${fmt(amount)}`;
+}
+function handleBillAlert(n) {
+  const text = String(n.text || "").replace(/\s+/g, " ").trim(), p = parseBillAlert(((n.msg ? "" : n.title + " ") + text).trim());
+  if (!p) return "ignored (not a new bill)";
+  const key = n.msg ? "sms:" + n.title : n.pkg, pre = n.msg && text.match(/^([A-Za-z][\w &'.-]{2,24}):/);
+  const from = pre ? pre[1] : n.msg ? n.title : n.app || n.title || n.pkg;
+  S.billLinks ||= {}; S.billAsk ||= [];
+  S.billSeen = (S.billSeen || []).filter(x => x.at > Date.now() - 40 * DAY);
+  const link = S.billLinks[key], same = x => x.amount === p.amount && x.due === p.due;
+  if (link === "never") return "ignored (you said not to ask)";
+  let b = S.bills.find(x => x.id === link);
+  const seen = S.billSeen.find(same);
+  if (seen && (!b || seen.bill === b.id)) {           // the same bill sent twice, like an app alert and a text
+    if (!b && seen.bill) S.billLinks[key] = seen.bill;
+    return "same bill as another alert";
+  }
+  if (b) {
+    S.billSeen.push({ ...p, bill: b.id, at: Date.now() });
+    const r = applyBillAlert(b, p.amount, p.due);
+    if (/changed from/.test(r)) setTimeout(() => toast(r), 50);
+    return r;
+  }
+  const open = S.billAsk.find(same);
+  if (open) { if (!open.keys.includes(key)) open.keys.push(key); return "waiting for you to pick a bill"; }
+  S.billAsk = S.billAsk.filter(x => !x.keys.includes(key));   // a newer bill replaces an unanswered one
+  S.billAsk.push({ id: uid(), keys: [key], from, text: text.slice(0, 160), ...p });
+  return "waiting for you to pick a bill";
+}
+function linkAsk(q, b) {
+  q.keys.forEach(k => S.billLinks[k] = b.id);
+  S.billSeen.push({ amount: q.amount, due: q.due, bill: b.id, at: Date.now() });
+  S.billAsk = S.billAsk.filter(x => x.id !== q.id);
+}
+const BILL_KIN = [/power|electric|energy/i, /water|sewer/i, /phone|mobile|wireless|verizon|t-mobile/i, /internet|fiber|broadband|spectrum|xfinity|comcast/i, /insurance|geico|progressive|state farm/i, /\bgas\b|spire/i];
+function guessBill(q) {
+  const t = (q.from + " " + q.keys.join(" ") + " " + q.text).toLowerCase();
+  return S.bills.find(b => b.name.toLowerCase().split(/[^a-z0-9]+/).some(w => w.length >= 4 && t.includes(w))) || S.bills.find(b => BILL_KIN.some(r => r.test(b.name) && r.test(t)));
+}
+function renderBillAsk() {
+  const list = S.billAsk || [];
+  $("askWrap").hidden = !list.length;
+  if (list.some(q => document.activeElement === $("ask-" + q.id))) return;   // don't close an open picker
+  const picked = Object.fromEntries(list.map(q => [q.id, $("ask-" + q.id)?.value]).filter(x => x[1]));
+  $("askWrap").innerHTML = list.map(q => { const g = guessBill(q); return `<div class="cover-card" style="border-color:var(--teal-deep);background:var(--surface-2);margin-top:0">
+    <b>New bill from ${esc(q.from)}: ${fmt(q.amount)}${q.due ? ` due ${short(parse(q.due))}` : ""}</b>
+    <div class="field"><label for="ask-${q.id}">Which bill is this?</label><select id="ask-${q.id}">${g ? "" : '<option value="">Pick a bill</option>'}${S.bills.map(b => `<option value="${b.id}" ${g === b ? "selected" : ""}>${esc(b.name)} (${fmt(b.amount)})</option>`).join("")}<option value="new">Add as a new bill</option><option value="never">Never ask about this sender</option></select></div>
+    <p class="note">You only pick once. After that, new amounts from this sender update by themselves.</p>
+    <div class="row"><button class="btn ghost sm" type="button" data-askno="${q.id}">Ignore</button><button class="btn sm" type="button" data-askok="${q.id}">Save</button></div></div>`; }).join("");
+  Object.entries(picked).forEach(([id, v]) => { const el = $("ask-" + id); if ([...el.options].some(o => o.value === v)) el.value = v; });
+}
+$("askWrap").addEventListener("click", e => {
+  const t = e.target.closest("[data-askok],[data-askno]"); if (!t) return;
+  const q = S.billAsk.find(x => x.id === (t.dataset.askok || t.dataset.askno)); if (!q) return;
+  if (t.dataset.askno) { S.billSeen.push({ amount: q.amount, due: q.due, bill: "", at: Date.now() }); S.billAsk = S.billAsk.filter(x => x !== q); commit("Ignored"); return; }
+  const v = $("ask-" + q.id).value;
+  if (!v) { toast("Pick a bill first"); return; }
+  if (v === "never") { q.keys.forEach(k => S.billLinks[k] = "never"); S.billAsk = S.billAsk.filter(x => x !== q); commit("Won't ask about this sender"); return; }
+  if (v === "new") {
+    openBillSheet(null); fromAsk = q;
+    $("bName").value = q.from; $("bAmt").value = q.amount; if (q.due) $("bDate").value = q.due;
+    billFormUpdate(); return;
+  }
+  const b = S.bills.find(x => x.id === v); if (!b) return;
+  linkAsk(q, b); commit(applyBillAlert(b, q.amount, q.due));
+});
+let billAlertsSent = null;
+function syncBillAlerts() {
+  const on = !!S.billAlerts;
+  if (billAlertsSent === on || !window.Android || !window.Android.setBillAlerts) return;
+  billAlertsSent = on;
+  try { window.Android.setBillAlerts(on); } catch (e) {}
+}
+document.addEventListener("click", e => {
+  if (!e.target.closest("#billAlertBtn")) return;
+  S.billAlerts = !S.billAlerts; commit(S.billAlerts ? "Bill alerts on" : "Bill alerts off");
+  if (S.billAlerts && !notifOn()) window.Android.openNotifAccess();
+});
+
 function processNotifs() {
   if (!canNotif()) return;
   let list = [];
@@ -1478,21 +1669,26 @@ function processNotifs() {
       S.notif.recent.unshift({ at: n.at, text: all.slice(0, 140), result });
       return;
     }
+    if (n.src === "bill") { S.notif.recent.unshift({ at: n.at, text: ((n.app ? n.app + ": " : "") + n.text).slice(0, 140), result: handleBillAlert(n) }); return; }
     const p = parseAlert(n.title || "", n.text || "");
     const date = new Date(n.at || Date.now()); date.setHours(0, 0, 0, 0);
     let result = p.skip || "";
     if (p.balance != null && !bankLinked()) { S.balance = p.balance; result = result || "balance"; }
-    if (!p.skip && !bankLinked()) {
+    // Chime can send two alerts for one purchase (the purchase, and SpotMe covering it)
+    const twin = !p.skip && p.kind === "out" && (S.notif.last || []).some(x => x.a === p.amount && x.spot !== p.spot && Math.abs(x.at - n.at) < 30 * 60000);
+    if (!p.skip && p.kind === "out") S.notif.last = [...(S.notif.last || []), { a: p.amount, spot: p.spot, at: n.at }].slice(-10);
+    if (twin) result = "same purchase as another alert";
+    else if (!p.skip && !bankLinked()) {
       const a = Math.round(p.amount * 100) / 100, low = " " + p.all.toLowerCase() + " ", name = p.name.slice(0, 40);
       if (p.kind === "in") { S.income.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), src: name, notif: 1 }); res.inc++; result = "income " + fmt(a); }
       else {
-        const hit = matchBill(low, a, date);
-        if (hit) { hit.b.paid.push(hit.k); if (Math.abs(hit.exp - a) >= 0.01 && hit.b.unit === "month") hit.b.cur = { k: hit.k, amount: a }; res.paid++; result = hit.b.name + " paid"; }
+        const hit = settleBill(low, a, date, true);
+        if (hit) { if (!hit.already) res.paid++; result = hit.b.name + (hit.already ? " was already paid" : " paid"); }
         else if (GAS_WORDS.some(w => low.includes(w))) { S.gas.push({ id: uid(), amount: a, gallons: 0, month: monthKey(date), date: iso(date), station: name }); res.gas++; result = "gas " + fmt(a); }
         else if (GROC_WORDS.some(w => low.includes(w))) { S.groceries.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), store: name }); res.groc++; result = "grocery " + fmt(a); }
         else { S.inbox.push({ id: "n" + uid(), date: iso(date), amount: a, desc: name }); res.inbox++; result = "to sort " + fmt(a); }
       }
-    } else if (!p.skip && bankLinked()) result = "skipped (bank link handles it)";
+    } else if (!p.skip && bankLinked()) result = alertPaysBill(p, date, res) || "skipped (bank link handles it)";
     S.notif.recent.unshift({ at: n.at, text: p.all.slice(0, 140), result: result || "ignored" });
   });
   S.notif.recent = S.notif.recent.slice(0, 10);
@@ -1507,8 +1703,10 @@ function renderNotif() {
   $("notifBox").innerHTML = `
     <div class="split"><span>Status</span><span class="num ${on ? "pos" : ""}">${on ? "On" : "Off"}</span></div>
     <button class="btn ${on ? "ghost" : ""}" type="button" id="notifBtn">${on ? "Notification access settings" : "Turn on"}</button>
-    <p class="note">Reads Chime's alerts on this phone (nothing is sent anywhere) and logs purchases, bill payments and deposits. In the Chime app, turn on alerts for every transaction. ${bankLinked() ? "Your bank link is on, so alerts only update the log of what was read below." : ""}</p>
-    ${S.notif.recent.length ? `<div class="list">${S.notif.recent.map(r => `<div class="item"><span></span><div><div class="meta">${esc(r.text)}</div><div class="name" style="font-weight:500;font-size:13px">${esc(r.result)}</div></div></div>`).join("")}</div>` : `<p class="note">No Chime alerts read yet.</p>`}`;
+    <p class="note">Reads Chime's alerts on this phone (nothing is sent anywhere) and logs purchases, bill payments and deposits. In the Chime app, turn on alerts for every transaction. ${bankLinked() ? "Your bank link is on, so alerts mark bills paid right away, and your balance and spending come from the bank." : ""}</p>
+    ${window.Android.setBillAlerts ? `<div class="upd-row"><span>Update bill amounts from other apps and texts</span><button class="check" id="billAlertBtn" type="button" aria-pressed="${!!S.billAlerts}" aria-label="Update bill amounts from other apps and texts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+    <p class="note">When this is on, Shadow Coin checks notifications from your other apps, and texts from company numbers, for new bills like "The amount of $85.00 is due on 12/31". It keeps only the ones that look like a bill, on this phone, and nothing is sent anywhere.</p>` : ""}
+    ${S.notif.recent.length ? `<div class="list">${S.notif.recent.map(r => `<div class="item"><span></span><div><div class="meta">${esc(r.text)}</div><div class="name" style="font-weight:500;font-size:13px">${esc(r.result)}</div></div></div>`).join("")}</div>` : `<p class="note">No alerts read yet.</p>`}`;
 }
 document.addEventListener("click", e => { if (e.target.id === "notifBtn") window.Android.openNotifAccess(); });
 
@@ -1584,7 +1782,7 @@ window.__quick = kind => {
 document.addEventListener("input", e => {
   const v = e.target.dataset && e.target.dataset.cur; if (!v) return;
   const [id, k] = v.split("|"), b = S.bills.find(x => x.id === id);
-  b.cur = e.target.value === "" ? null : { k: +k, amount: num(e.target.value) };
+  setCur(b, +k, e.target.value === "" ? null : num(e.target.value));
   save(); renderSummary();
 });
 document.addEventListener("change", e => { if (e.target.dataset && e.target.dataset.cur) renderLists(); });
@@ -1595,7 +1793,7 @@ document.addEventListener("click", e => {
   if (t.dataset.pay) {
     const [id, ks] = t.dataset.pay.split("|"), k = +ks, b = S.bills.find(x => x.id === id);
     const i = b.paid.indexOf(k);
-    if (i >= 0) b.paid.splice(i, 1); else b.paid.push(k);
+    if (i >= 0) { b.paid.splice(i, 1); if (b.how) delete b.how[k]; S.early = (S.early || []).filter(x => !(x.b === id && x.k === k)); } else { b.paid.push(k); noteEarly(b, k, itemFor(b, k).amt); }
     commit(b.name + (i < 0 ? " paid" : " unpaid"));
   }
   if (t.dataset.edit) openBillSheet(t.dataset.edit);
@@ -1621,9 +1819,12 @@ document.addEventListener("click", e => {
 });
 
 /* ---------- bill editor ---------- */
-let editId = null, editK = 0, fromInbox = null;
+let editId = null, editK = 0, fromInbox = null, fromAsk = null, paidPick = null;   // paidPick: null until the toggle is tapped
+const billPaidOn = () => paidPick ?? (!!fromInbox || (parse($("bDate").value) || today) < today);
+$("bPaid").addEventListener("click", () => { paidPick = !billPaidOn(); billFormUpdate(); });
 function openBillSheet(id, tx) {
-  editId = id; fromInbox = tx || null;
+  editId = id; fromInbox = tx || null; fromAsk = null; paidPick = null;
+  $("bPaidRow").hidden = !!id;
   const f = $("billForm"); f.reset();
   $("bDelete").hidden = !id;
   if (id) {
@@ -1654,6 +1855,9 @@ function billFormUpdate() {
   $("bEveryField").hidden = r !== "months";
   $("bCountField").hidden = r === "once";
   const amt = num($("bAmt").value), n = parseInt($("bCount").value) || 0, d = parse($("bDate").value);
+  const paidOn = billPaidOn();
+  $("bPaid").setAttribute("aria-pressed", paidOn);
+  $("bPaidLbl").textContent = d && r !== "once" ? (d < today ? "Latest payment already paid" : `${short(d)} payment already paid`) : "Already paid";
   if (!amt || !d) { $("bPreview").textContent = ""; return; }
   const every = +$("bEvery").value;
   const tmp = makeBill({ name: "", amount: amt, repeat: r, every, date: d, count: n });
@@ -1661,7 +1865,7 @@ function billFormUpdate() {
   if (r === "once") txt = `One payment of ${fmt(amt)} on ${short(d)}.`;
   else if (n) { const last = occDate(tmp, n - 1); txt = `${n} payments of ${fmt(amt)} (${fmt(amt * n)} total), ${freqLabel(tmp)}, ${short(d)} to ${short(last)}${last.getFullYear() !== d.getFullYear() ? " " + last.getFullYear() : ""}.`; }
   else txt = `${fmt(amt)} ${freqLabel(tmp)} starting ${short(d)}, no end date.`;
-  if (!editId && d < today) txt += " Payments dated before today count as already paid.";
+  if (!editId && d < today && r !== "once") txt += paidOn ? " Payments dated before today count as already paid." : " The latest payment before today stays unpaid.";
   $("bPreview").textContent = txt;
 }
 ["bRepeat", "bAmt", "bCount", "bDate", "bEvery"].forEach(id => { $(id).addEventListener("input", billFormUpdate); $(id).addEventListener("change", billFormUpdate); });
@@ -1682,8 +1886,12 @@ $("billForm").addEventListener("submit", e => {
     closeSheet("billSheet"); commit("Bill updated");
   } else {
     const b = makeBill(spec);
-    occsBetween(b, parse(b.first), addDays(today, -1)).forEach(o => b.paid.push(o.k));
+    const past = occsBetween(b, parse(b.first), addDays(today, -1)).map(o => o.k), paidOn = billPaidOn();
+    if (past.length) { if (!paidOn) past.pop(); b.paid.push(...past); }
+    else if (paidOn) b.paid.push(0);
+    if (paidOn && !fromInbox) noteEarly(b, past.length ? past[past.length - 1] : 0, b.amount);
     S.bills.push(b);
+    if (fromAsk) linkAsk(fromAsk, b);
     if (fromInbox) S.inbox = S.inbox.filter(x => x !== fromInbox);
     closeSheet("billSheet"); commit("Bill added");
   }
@@ -2276,6 +2484,9 @@ money = function () {
   const M = _money();
   M.payback = paybackReserved();
   M.left -= M.payback;
+  // said yes to using savings, but the bank's balance doesn't show the transfer yet: keep counting it
+  M.fromSav = S.cover && !S.cover.bal ? S.cover.amt : 0;
+  M.left += M.fromSav;
   return M;
 };
 // paydays after the next one, with each pay period's spare money (paycheck minus bills, budgets and planned buys)
@@ -2320,13 +2531,29 @@ function buildPayback(amount) {
 let coverPlanOn = true;
 function shortfall() { const M = money(); return M.left < -0.004 ? Math.round(-M.left * 100) / 100 : 0; }
 function renderCover() {
-  const short_ = shortfall(), sav = S.savings || 0;
-  const show = short_ > 0 && sav > 0.004 && S.coverHidden !== iso(today);
+  const c = S.cover, short_ = shortfall(), sav = S.savings || 0, ans = S.coverAns;
+  $("coverAskRow").hidden = !!c; $("coverDoneRow").hidden = !c;
+  if (c) {   // already said yes: don't ask again, and let them take it back
+    $("coverCard").hidden = !!c.moved;
+    $("coverMsg").innerHTML = `You're using <b class="num">${fmt(c.amt)}</b> from savings${short_ ? `, which leaves you <b class="num">${fmt(short_)}</b> short` : ""}. Move it to checking in your bank app, or tap Undo if you changed your mind.`;
+    return;
+  }
+  // an answer lasts until payday, unless they end up shorter than when they answered
+  const answered = ans && iso(today) < ans.until && short_ <= ans.short + 1;
+  const show = short_ > 0 && sav > 0.004 && !answered;
   $("coverCard").hidden = !show;
   if (show) {
     const use = Math.min(short_, sav);
-    $("coverMsg").innerHTML = `You're <b class="num" style="color:var(--bad)">${fmt(short_)}</b> short before payday. You have <b class="num">${fmt(sav)}</b> in savings${use < short_ ? `, enough to cover ${fmt(use)}` : ""}.`;
+    $("coverMsg").innerHTML = `You're <b class="num" style="color:var(--bad)">${fmt(short_)}</b> short before payday. You have <b class="num">${fmt(sav)}</b> in savings${use < short_ - 0.004 ? `, so you'd still be ${fmt(short_ - use)} short after using all of it` : ", enough to cover it"}.`;
   }
+}
+const coverUntil = () => iso(nextPayday() || addDays(today, 14));
+/** At payday the answer ends. If the bank shows the money never left savings, there's nothing to pay back either. */
+function coverExpire() {
+  const c = S.cover; if (!c) return;
+  if (iso(today) < (c.until ||= iso(addDays(parse(c.date), 10)))) return;
+  if (!c.sav && !c.moved && savingsAccount()) S.payback = c.payback;
+  S.cover = null; save();
 }
 function openCover() {
   const short_ = shortfall(), sav = S.savings || 0, use = Math.min(short_, sav);
@@ -2347,12 +2574,14 @@ function openCover() {
   openSheet("coverSheet");
 }
 $("coverOpen").addEventListener("click", openCover);
-$("coverHide").addEventListener("click", () => { S.coverHidden = iso(today); save(); renderCover(); });
+$("coverHide").addEventListener("click", () => { S.coverAns = { until: coverUntil(), short: shortfall() }; save(); renderCover(); });
 $("coverPlanBtn").addEventListener("click", () => { coverPlanOn = !coverPlanOn; openCover(); });
 $("coverGo").addEventListener("click", () => {
   const use = Math.min(shortfall(), S.savings || 0); if (!use) return;
+  S.cover = { amt: use, date: iso(today), until: coverUntil(), savWas: S.savings, sav: true, bal: true, payback: S.payback ? JSON.parse(JSON.stringify(S.payback)) : null };
   S.savings = Math.round((S.savings - use) * 100) / 100;
   S.balance = Math.round((S.balance + use) * 100) / 100;
+  S.coverAns = { until: S.cover.until, short: shortfall() };
   if (coverPlanOn) {
     const P = buildPayback(use), old = S.payback && S.payback.items.filter(x => !x.done) || [];
     S.payback = { total: use + old.reduce((a, x) => a + x.amt, 0), started: iso(today), items: [...old, ...P.items].sort((a, b) => a.date < b.date ? -1 : 1) };
@@ -2360,6 +2589,24 @@ $("coverGo").addEventListener("click", () => {
   closeSheet("coverSheet");
   commit(`Used ${fmt(use)} from savings`);
 });
+// take back "use savings": only reverses what a bank sync hasn't already replaced with the real numbers
+$("coverUndo").addEventListener("click", () => {
+  const c = S.cover; if (!c) return;
+  if (c.sav) S.savings = Math.round((S.savings + c.amt) * 100) / 100;
+  if (c.bal) S.balance = Math.round((S.balance - c.amt) * 100) / 100;
+  S.payback = c.payback; S.cover = null; S.coverAns = null;
+  commit("Savings put back");
+});
+$("coverMoved").addEventListener("click", () => { if (!S.cover) return; if (bankLinked()) S.cover.moved = true; else S.cover = null; commit("Got it"); });
+function coverAfterSync(savFromBank, balFromBank) {
+  const c = S.cover; if (!c) return;
+  if (balFromBank) c.bal = false;
+  if (!savFromBank) return;
+  c.sav = false;
+  const gone = Math.round((c.savWas - S.savings) * 100) / 100;   // what has left savings since they said yes
+  if (gone >= c.amt - 0.01) S.cover = null;
+  else if (gone > 0.01) { c.amt = Math.round((c.amt - gone) * 100) / 100; c.savWas = S.savings; }
+}
 function renderPayback() {
   const P = S.payback, open = P && P.items.filter(x => !x.done);
   $("paybackWrap").hidden = !(open && open.length);
@@ -2474,9 +2721,11 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
-  ["Ready for Android 16", "Shadow Coin is now built for the newest Android, with fixes for the back button and the edges of the screen."],
-  ["Go back button", "If a new version is ever broken, go to Settings → App updates → Go back to the previous version. Your data stays."],
-  ["App icon fix", "Changing your app icon no longer closes the app. The new icon shows up after you leave."],
+  ["Bills marked paid faster", "With your bank linked, Chime alerts now mark bills paid right away. When the charge posts, the bill shows Confirmed by bank."],
+  ["Bill amounts update themselves", "Shadow Coin can read new-bill alerts, like your power company's, and change the amount. It's off until you turn it on in Settings → Alerts from other apps."],
+  ["Already paid", "Adding a bill you've already paid? Flip the switch before you save."],
+  ["Using savings", "Your answer now lasts until payday instead of asking again the next day, and you can undo it on the Overview."],
+  ["App icon", "If your icon didn't change to the one you picked, open the app and leave it once. It now checks and fixes itself."],
   ["Help us reach Google Play", "To list Shadow Coin on the Play Store, Google needs 12 people using it for 14 days. The app now sends an anonymous daily ping so we can count users. No personal data is used or sent. Turn it off in Settings → Data."]
 ];
 function appVer() { try { return A() && A().appVersion ? A().appVersion() : "web"; } catch (e) { return "web"; } }
@@ -2912,6 +3161,7 @@ const _renderSummary = renderSummary;
 renderSummary = function () {
   _renderSummary();
   const M = money();
+  if (M.fromSav) $("math").insertAdjacentHTML("beforeend", `<div><span>From savings (waiting on transfer)</span><span class="num">+${fmt(M.fromSav)}</span></div>`);
   if (M.payback) $("math").insertAdjacentHTML("beforeend", `<div><span>Paying savings back</span><span class="num">−${fmt(M.payback)}</span></div>`);
   if (S.savings > 0.004) $("math").insertAdjacentHTML("beforeend", `<div class="sub"><span>Savings (kept separate)</span><span class="num" style="color:var(--muted)">${fmt(S.savings)}</span></div>`);
   renderCover();
@@ -2922,12 +3172,13 @@ function ensureState() {
   S.prices ||= {}; S.deals ||= {}; S.list ||= []; S.notif ||= { recent: [] };
   S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= []; S.calc.coupons ||= [];
   S.kroger ||= { id: "", secret: "", zip: "", loc: "", locName: "", token: "", exp: 0 };
-  S.savings ??= 0; S.payback ??= null;
+  S.savings ??= 0; S.payback ??= null; S.cover ??= null; S.early ||= []; S.billAlerts ??= false; S.billLinks ||= {}; S.billAsk ||= []; S.billSeen ||= [];
 }
 const _render = render;
 render = function () {
-  ensureState();
+  ensureState(); coverExpire();
   _render();
+  renderBillAsk(); syncBillAlerts();
   if (document.activeElement !== $("savingsIn")) $("savingsIn").value = S.savings || "";
   const fromBank = savingsAccount();
   $("savingsIn").disabled = !!fromBank;
@@ -2940,6 +3191,7 @@ render = function () {
 if (snapAutoDeposit()) { save(); setTimeout(() => toast("This month's SNAP benefits were added"), 1500); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && snapAutoDeposit()) { commit("This month's SNAP benefits were added"); } });
 render();
+recheckSkipped();
 syncReminders();
 if (!S.setupDone && S.sample) { renderSetup(); openSheet("setupSheet"); S.seenVer = appVer(); }
 else { S.setupDone = true; maybeWhatsNew(); }
