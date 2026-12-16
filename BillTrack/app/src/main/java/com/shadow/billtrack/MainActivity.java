@@ -687,6 +687,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getIcon() { return ctx.getSharedPreferences("billtrack", MODE_PRIVATE).getString("icon", "teal"); }
 
+        /** The icon Android really has switched on (the home screen can lag behind this, mostly on Samsung phones) */
+        @JavascriptInterface
+        public String iconNow() {
+            StringBuilder b = new StringBuilder();
+            for (String n : ICONS) if (iconOn(n)) b.append(b.length() > 0 ? "," : "").append(n);
+            return b.toString();
+        }
+
         @JavascriptInterface
         public void setIcon(String name) { runOnUiThread(() -> chooseIcon(name)); }
 

@@ -9,7 +9,8 @@ public class ReminderReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         String title = i.getStringExtra("title");
-        if (title == null) return;
-        Reminders.show(c, i.getIntExtra("id", 2), title, i.getStringExtra("text"));
+        String key = i.getStringExtra("key");
+        if (title == null || key == null) return;
+        Reminders.fired(c, key, title, i.getStringExtra("text"));
     }
 }

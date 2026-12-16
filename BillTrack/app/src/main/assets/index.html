@@ -513,7 +513,8 @@ form.add > * { min-width: 0; }
       <div id="iconWrap" hidden style="display:grid;gap:10px">
         <span class="lbl">App icon</span>
         <div class="icons" id="iconSw"></div>
-        <p class="note">The new icon shows up a few seconds after you leave the app. If it disappears from your home screen, add it again from the app drawer.</p>
+        <p class="note" id="iconNote"></p>
+        <button class="btn ghost" id="iconPin" type="button" hidden>Add this icon to my home screen</button>
       </div>
       <div id="imgWrap" hidden style="display:grid;gap:10px">
         <span class="lbl">Your own image</span>
@@ -1005,17 +1006,17 @@ function money() {
 /* ---------- reminders: 7 days / 3 days / day-of / 7 days late for unpaid bills, plus paydays ---------- */
 function buildReminders() {
   const [hh, mm] = (S.remindTime || "09:00").split(":").map(Number);
-  const now = Date.now(), out = [];
+  const from = new Date().setHours(0, 0, 0, 0), out = [];   // today's earlier ones too, so the phone can show one that got held up
   const at = d => { const x = new Date(d); x.setHours(hh, mm, 0, 0); return x.getTime(); };
   S.bills.forEach(b => occsBetween(b, addDays(today, -8), addDays(today, 95)).forEach(o => {
     if (isPaidK(b, o.k)) return;
     const it = itemFor(b, o.k, o.d);
     [[7, `${b.name} due in 7 days`, "due"], [3, `${b.name} due in 3 days`, "due"], [0, `${b.name} is due today`, "due"], [-7, `${b.name}: You're 7 days late!`, "was due"]]
-      .forEach(([off, title, verb]) => { const t = at(addDays(o.d, -off)); if (t > now) out.push({ at: t, title, text: `${fmt(it.amt)} ${verb} ${short(o.d)}` }); });
+      .forEach(([off, title, verb]) => { const t = at(addDays(o.d, -off)); if (t >= from) out.push({ at: t, title, text: `${fmt(it.amt)} ${verb} ${short(o.d)}` }); });
   }));
   for (let i = 0; i < 100; i++) {
     const d = addDays(today, i);
-    if (isPayday(d)) { const t = at(d); if (t > now) out.push({ at: t, title: "Payday", text: "Check Shadow Coin for what's due before next payday." }); }
+    if (isPayday(d)) { const t = at(d); if (t >= from) out.push({ at: t, title: "Payday", text: "Check Shadow Coin for what's due before next payday." }); }
   }
   return out.sort((a, b) => a.at - b.at).slice(0, 200);
 }
@@ -2372,10 +2373,29 @@ function renderIcons() {
   $("iconWrap").hidden = false;
   let cur = "teal"; try { cur = A().getIcon(); } catch (e) {}
   $("iconSw").innerHTML = Object.entries(ICON_COLORS).map(([n, c]) => `<button type="button" data-icon="${n}" aria-label="${n} icon" aria-pressed="${n === cur}">${coinSvg(c)}</button>`).join("");
+  let now = cur; try { if (has("iconNow")) now = A().iconNow(); } catch (e) {}
+  $("iconNote").textContent = now === cur
+    ? `Android is using the ${cur} icon. If your home screen or app drawer still shows another color, it's holding on to an old picture (common on Samsung). Restarting the phone usually fixes it, or use the button below.`
+    : `Switches to ${cur} a few seconds after you leave the app. If it disappears from your home screen, add it again from the app drawer.`;
+  let pin = false; try { pin = has("canPinShortcut") && A().canPinShortcut(); } catch (e) {}
+  $("iconPin").hidden = !pin;
 }
+// a home screen shortcut carries its own picture, so it's right even when the launcher's own icon is stale
+$("iconPin").addEventListener("click", () => {
+  let cur = "teal"; try { cur = A().getIcon(); } catch (e) {}
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas"); c.width = c.height = 288; c.getContext("2d").drawImage(img, 0, 0, 288, 288);
+    let ok = false; try { ok = A().pinShortcut(c.toDataURL("image/png")); } catch (e) {}
+    toast(ok ? "Confirm on the next screen to add it" : "Your home screen app doesn't allow shortcuts");
+  };
+  img.src = "data:image/svg+xml;utf8," + encodeURIComponent(coinSvg(ICON_COLORS[cur] || ICON_COLORS.teal).replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" width="288" height="288" '));
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) renderIcons(); });
 $("iconSw").addEventListener("click", e => {
   const b = e.target.closest("[data-icon]"); if (!b) return;
   try { A().setIcon(b.dataset.icon); } catch (err) {}
+  setTimeout(renderIcons, 150);
   [...$("iconSw").children].forEach(x => x.setAttribute("aria-pressed", x === b));
   toast("Your new icon shows after you leave the app");
 });
@@ -2721,11 +2741,12 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Reminders", "Fixed a bug where opening or updating the app right when a reminder was due could make it disappear."],
   ["Bills marked paid faster", "With your bank linked, Chime alerts now mark bills paid right away. When the charge posts, the bill shows Confirmed by bank."],
   ["Bill amounts update themselves", "Shadow Coin can read new-bill alerts, like your power company's, and change the amount. It's off until you turn it on in Settings → Alerts from other apps."],
   ["Already paid", "Adding a bill you've already paid? Flip the switch before you save."],
   ["Using savings", "Your answer now lasts until payday instead of asking again the next day, and you can undo it on the Overview."],
-  ["App icon", "If your icon didn't change to the one you picked, open the app and leave it once. It now checks and fixes itself."],
+  ["App icon", "Settings now shows which icon your phone is really using, and you can add your icon straight to the home screen if the old one is stuck."],
   ["Help us reach Google Play", "To list Shadow Coin on the Play Store, Google needs 12 people using it for 14 days. The app now sends an anonymous daily ping so we can count users. No personal data is used or sent. Turn it off in Settings → Data."]
 ];
 function appVer() { try { return A() && A().appVersion ? A().appVersion() : "web"; } catch (e) { return "web"; } }
