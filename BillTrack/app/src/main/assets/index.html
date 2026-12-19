@@ -311,6 +311,12 @@ form.add > * { min-width: 0; }
     <div class="row" id="coverDoneRow" hidden><button class="btn ghost sm" id="coverUndo" type="button">Undo</button><button class="btn sm" id="coverMoved" type="button">I moved it</button></div>
   </div>
 
+  <div class="cover-card" id="planUseCard" hidden role="status">
+    <div id="planUseMsg"></div>
+    <div class="row" id="planUseAskRow"><button class="btn ghost sm" id="planUseHide" type="button">Not now</button><button class="btn sm" id="planUseOpen" type="button">Preview using planned money</button></div>
+    <div class="row" id="planUseDoneRow" hidden><button class="btn ghost sm" id="planUseUndo" type="button">Undo</button><button class="btn sm" id="planUseMoved" type="button">I moved it</button></div>
+  </div>
+
   <div class="cover-card" id="betaCard" hidden role="status" style="border-color:var(--teal-deep);background:var(--surface-2)">
     <div id="betaAsk" style="display:grid;gap:8px">
       <b style="font-size:16px">Help get Shadow Coin on Google Play</b>
@@ -716,6 +722,19 @@ form.add > * { min-width: 0; }
   </div>
 </div>
 
+<!-- Use money set aside for a planned buy -->
+<div class="sheet" id="planUseSheet" hidden role="dialog" aria-modal="true" aria-labelledby="planUseTitle">
+  <div class="sheet-back" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="planUseTitle">Use planned buy money</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+    <div id="planUsePick" style="display:grid;gap:8px"></div>
+    <div class="pv" id="planUsePv"></div>
+    <div class="plan-tbl" id="planUseStart"></div>
+    <p class="note" id="planUseNote"></p>
+    <div class="row"><button class="btn ghost" type="button" data-close style="flex:1">Cancel</button><button class="btn" id="planUseGo" type="button" style="flex:2">Use it and start over</button></div>
+  </div>
+</div>
+
 <!-- What's new -->
 <div class="sheet" id="wnSheet" hidden role="dialog" aria-modal="true" aria-labelledby="wnTitle">
   <div class="sheet-back" data-close></div>
@@ -1015,13 +1034,35 @@ function counted(it) {
 }
 const spentThisMonth = list => list.filter(g => g.month === curMonth).reduce((a,g)=>a+g.amount,0);
 function planInfo(p) {
-  if (p.mode === "now" || !p.due) return { reserved: p.amount, chunks: 1, chunk: p.amount, done: 1 };
+  if (p.mode === "now" || !p.due) return { reserved: p.amount, chunks: 1, chunk: p.amount, done: 1, thisPay: p.amount };
   const added = parse(p.added), due = parse(p.due);
+  if (p.rs) {   // started over: nothing is held until the next payday, then the price is split over the paydays left
+    const n = countPaydays(added, due);
+    if (!n) return { reserved: p.amount, chunks: 1, chunk: p.amount, done: 1, thisPay: p.amount };
+    const chunk = p.amount / n, done = today >= due ? n : Math.min(n, countPaydays(added, today));
+    const reserved = Math.min(p.amount, chunk * done);
+    return { reserved, chunks: n, chunk, done, thisPay: done ? Math.min(chunk, reserved) : 0 };
+  }
   const chunks = 1 + countPaydays(added, due);
   const chunk = p.amount / chunks;
   const done = today >= due ? chunks : Math.min(chunks, 1 + countPaydays(added, today));
-  return { reserved: Math.min(p.amount, chunk * done), chunks, chunk, done };
+  const reserved = Math.min(p.amount, chunk * done);
+  return { reserved, chunks, chunk, done, thisPay: Math.min(chunk, reserved) };
 }
+const r2 = n => Math.round(n * 100) / 100;
+/** Planned buys with a due date: what was set aside before this pay period ("prior") and how much of it the savings balance holds.
+    Money in savings is earmarked for its plan and is not also taken out of checking. */
+function earmark() {
+  let sav = Math.max(0, S.savings || 0), total = 0, prior = 0;
+  const rows = S.plans.filter(p => p.mode !== "now" && p.due).sort((a, b) => a.added < b.added ? -1 : a.added > b.added ? 1 : 0).map(p => {
+    const info = planInfo(p), pr = Math.max(0, r2(info.reserved - info.thisPay)), inSav = Math.min(pr, sav);
+    sav = r2(sav - inSav); total += inSav; prior += pr;
+    return { p, info, prior: pr, inSav: r2(inSav), reserved: info.reserved };
+  });
+  return { rows, inSav: r2(total), prior: r2(prior) };
+}
+/** Savings that no plan has a claim on */
+const freeSav = () => Math.max(0, r2((S.savings || 0) - earmark().inSav));
 function money() {
   const items = viewItems();
   const due = items.filter(counted);
@@ -1039,8 +1080,10 @@ function money() {
   const gasSpent = spentThisMonth(S.gas), gasLeft = Math.max(0, S.gasBudget - gasSpent);
   let saveAmt = 0, nowAmt = 0;
   S.plans.forEach(p => { const r = planInfo(p).reserved; if (p.mode === "now" || !p.due) nowAmt += r; else saveAmt += r; });
+  const inSav = earmark().inSav;   // already sitting in savings for its plan: not taken out of checking too
+  saveAmt = Math.max(0, saveAmt - inSav);
   const left = S.balance - billsDue - gLeft - gasLeft - saveAmt - nowAmt;
-  return { items, billsDue, extraUsed, gSpent, gLeft, gSnap, gReleased, daysLeft, gasSpent, gasLeft, saveAmt, nowAmt, left };
+  return { items, billsDue, extraUsed, gSpent, gLeft, gSnap, gReleased, daysLeft, gasSpent, gasLeft, saveAmt, nowAmt, inSav, left };
 }
 
 /* ---------- reminders: 7 days / 3 days / day-of / 7 days late for unpaid bills, plus paydays ---------- */
@@ -1245,6 +1288,7 @@ async function bankSync(manual) {
       payFromBank(acct.transactions || []);
     }
     coverAfterSync(!!(sav && !isNaN(sav.bal)), !!acct);
+    planUseAfterSync(!!(sav && !isNaN(sav.bal)), !!acct);
     // savings isn't linked: look for the transfer arriving in checking instead
     if (S.cover && !sav && acct && (acct.transactions || []).some(t => Math.abs(parseFloat(t.amount) - S.cover.amt) < 0.01 && iso(new Date(t.posted * 1000)) >= S.cover.date)) S.cover = null;
     S.bank.lastSync = Date.now();
@@ -1384,6 +1428,7 @@ function renderSummary() {
     ${M.gReleased ? `<div class="sub" title="The month ends in ${M.daysLeft + 1} day${M.daysLeft ? "s" : ""}. Log a grocery trip and the budget is held again."><span>Freed up, month ends in ${M.daysLeft + 1}d</span><span class="num" style="color:var(--teal)">+${fmt(M.gReleased)}</span></div>` : ""}
     <div><span>Gas budget left</span><span class="num">−${fmt(M.gasLeft)}</span></div>
     ${M.saveAmt ? `<div><span>Set aside for planned buys</span><span class="num">−${fmt(M.saveAmt)}</span></div>` : ""}
+    ${M.inSav ? `<div class="sub" title="Money you already set aside is kept in savings for its plan, so it isn't counted twice."><span>Planned buys already in savings</span><span class="num">${fmt(M.inSav)}</span></div>` : ""}
     ${M.nowAmt ? `<div><span>Buying now</span><span class="num">−${fmt(M.nowAmt)}</span></div>` : ""}`;
 
   const total = M.items.reduce((a,it)=>a+it.amt,0), usual = M.items.reduce((a,it)=>a+it.b.amount,0), d = total - usual;
@@ -1432,6 +1477,7 @@ function renderLists() {
   const gas = S.gas.filter(g => g.month === curMonth).slice().reverse();
   $("gasList").innerHTML = gas.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.station || "Gas")}</div><div class="meta">${short(parse(g.date))}${g.gallons ? ` · ${g.gallons} gal · ${fmt(g.amount / g.gallons)}/gal` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete fill-up" data-delgas="${g.id}">×</button></div></div>`).join("");
 
+  const EM = earmark();
   $("planList").innerHTML = S.plans.length ? S.plans.map(p => {
     const info = planInfo(p);
     if (p.mode === "now" || !p.due) return `<div class="item"><span></span>
@@ -1439,9 +1485,12 @@ function renderLists() {
       <div class="amt-col"><span class="amt">${fmt(p.amount)}</span><button class="del" aria-label="Remove ${esc(p.name)}" data-delp="${p.id}">×</button></div></div>`;
     const due = parse(p.due), pct = Math.min(100, info.reserved / p.amount * 100);
     const ready = info.reserved >= p.amount - 0.005;
+    const er = EM.rows.find(r => r.p === p);
+    const savLine = er && er.prior > 0.004 && (S.savings || 0) > 0.004
+      ? `<div class="meta">${er.inSav >= er.prior - 0.005 ? `${fmt(er.prior)} of ${fmt(p.amount)} saved, all in savings` : er.inSav > 0.004 ? `${fmt(er.inSav)} of your ${fmt(er.prior)} saved is in savings` : `None of your ${fmt(er.prior)} saved is in savings yet`}</div>` : "";
     return `<div class="item"><span></span>
       <div><div class="name">${esc(p.name)}${ready ? '<span class="chip ok">Ready</span>' : ""}</div>
-        <div class="meta">Due ${short(due)} · ${fmt(info.chunk)} × ${info.chunks} paydays</div></div>
+        <div class="meta">Due ${short(due)} · ${fmt(info.chunk)} × ${info.chunks} paydays${p.rs ? " · started over" : ""}</div>${savLine}</div>
       <div class="amt-col"><span class="amt">${fmt(p.amount)}</span><button class="del" aria-label="Remove ${esc(p.name)}" data-delp="${p.id}">×</button></div>
       <div class="extra">
         <div><div class="meter"><i style="width:${pct}%"></i></div><div class="split"><span class="num">${fmt(info.reserved)} set aside</span><span>${info.done}/${info.chunks}</span></div></div>
@@ -1588,8 +1637,9 @@ function paycheckIn({ amt, text, name, date, by, bal, logged }) {
 }
 function settlePay(k, rec) {
   S.pay[k] = { balWas: S.balance, ...rec };
-  S.coverAns = null;                                  // new pay period: an old answer about savings no longer fits
+  S.coverAns = null; S.planAns = null;               // new pay period: an old answer about savings no longer fits
   if (S.cover) S.cover.until = iso(today);
+  if (S.planUse) S.planUse.until = iso(today);
 }
 /** Bank sync: learn who pays them from past paydays, then check the recent deposits */
 function payFromBank(txns) {
@@ -2714,6 +2764,8 @@ money = function () {
   // said yes to using savings, but the bank's balance doesn't show the transfer yet: keep counting it
   M.fromSav = S.cover && !S.cover.bal ? S.cover.amt : 0;
   M.left += M.fromSav;
+  M.fromPlan = S.planUse && S.planUse.mv && !S.planUse.bal ? S.planUse.mv : 0;   // moved out of savings for a plan, balance doesn't show it yet
+  M.left += M.fromPlan;
   M.payIn = payPending().reduce((a, x) => a + x.amt, 0);   // landed, but the balance doesn't show it yet
   M.left += M.payIn;
   return M;
@@ -2760,7 +2812,7 @@ function buildPayback(amount) {
 let coverPlanOn = true;
 function shortfall() { const M = money(); return M.left < -0.004 ? Math.round(-M.left * 100) / 100 : 0; }
 function renderCover() {
-  const c = S.cover, short_ = shortfall(), sav = S.savings || 0, ans = S.coverAns;
+  const c = S.cover, short_ = shortfall(), sav = freeSav(), ans = S.coverAns;
   $("coverAskRow").hidden = !!c; $("coverDoneRow").hidden = !c;
   if (c) {   // already said yes: don't ask again, and let them take it back
     $("coverCard").hidden = !!c.moved;
@@ -2773,7 +2825,7 @@ function renderCover() {
   $("coverCard").hidden = !show;
   if (show) {
     const use = Math.min(short_, sav);
-    $("coverMsg").innerHTML = `You're <b class="num" style="color:var(--bad)">${fmt(short_)}</b> short before payday. You have <b class="num">${fmt(sav)}</b> in savings${use < short_ - 0.004 ? `, so you'd still be ${fmt(short_ - use)} short after using all of it` : ", enough to cover it"}.`;
+    $("coverMsg").innerHTML = `You're <b class="num" style="color:var(--bad)">${fmt(short_)}</b> short before payday. You have <b class="num">${fmt(sav)}</b> in savings${earmark().inSav > 0.004 ? ` you can use (${fmt(earmark().inSav)} more is set aside for planned buys)` : ""}${use < short_ - 0.004 ? `, so you'd still be ${fmt(short_ - use)} short after using all of it` : ", enough to cover it"}.`;
   }
 }
 const coverUntil = () => iso(nextPayday() || addDays(today, 14));
@@ -2785,7 +2837,7 @@ function coverExpire() {
   S.cover = null; save();
 }
 function openCover() {
-  const short_ = shortfall(), sav = S.savings || 0, use = Math.min(short_, sav);
+  const short_ = shortfall(), sav = S.savings || 0, use = Math.min(short_, freeSav());
   if (!use) return;
   const M = money();
   $("coverPv").innerHTML = `
@@ -2806,7 +2858,7 @@ $("coverOpen").addEventListener("click", openCover);
 $("coverHide").addEventListener("click", () => { S.coverAns = { until: coverUntil(), short: shortfall() }; save(); renderCover(); });
 $("coverPlanBtn").addEventListener("click", () => { coverPlanOn = !coverPlanOn; openCover(); });
 $("coverGo").addEventListener("click", () => {
-  const use = Math.min(shortfall(), S.savings || 0); if (!use) return;
+  const use = Math.min(shortfall(), freeSav()); if (!use) return;
   S.cover = { amt: use, date: iso(today), until: coverUntil(), savWas: S.savings, sav: true, bal: true, payback: S.payback ? JSON.parse(JSON.stringify(S.payback)) : null };
   S.savings = Math.round((S.savings - use) * 100) / 100;
   S.balance = Math.round((S.balance + use) * 100) / 100;
@@ -2835,6 +2887,115 @@ function coverAfterSync(savFromBank, balFromBank) {
   const gone = Math.round((c.savWas - S.savings) * 100) / 100;   // what has left savings since they said yes
   if (gone >= c.amt - 0.01) S.cover = null;
   else if (gone > 0.01) { c.amt = Math.round((c.amt - gone) * 100) / 100; c.savWas = S.savings; }
+}
+/* ---------- planned buys: money set aside is only used when you say yes, and that plan starts over ---------- */
+/** Try using these plans' money (best case, nothing is saved) and report what it would do */
+function simPlanUse(ids) {
+  const keep = { plans: JSON.stringify(S.plans), sav: S.savings, bal: S.balance };
+  const before = shortfall(), E0 = earmark();
+  let freed = 0;
+  S.plans.forEach(p => { if (ids.includes(p.id)) { const r = E0.rows.find(x => x.p === p); freed += r ? r.inSav : 0; p.added = iso(today); p.rs = true; } });
+  let after = shortfall(), mv = 0;
+  if (after > 0.004 && freed > 0.004) {   // what the plans held in savings has to move to checking
+    mv = r2(Math.min(after, freed, S.savings || 0));
+    S.savings = r2((S.savings || 0) - mv); S.balance = r2(S.balance + mv); after = shortfall();
+  }
+  S.plans = JSON.parse(keep.plans); S.savings = keep.sav; S.balance = keep.bal;
+  return { before, after, mv, relief: r2(before - after) };
+}
+/** Which plans to take from: as few as possible, the one they chose first */
+function planUsePick(first) {
+  const opts = earmark().rows.filter(r => r.prior > 0.004 && countPaydays(today, parse(r.p.due)) > 0)
+    .map(r => ({ r, s: simPlanUse([r.p.id]) })).filter(o => o.s.relief > 0.004);
+  if (!opts.length) return null;
+  let order;
+  const covers = opts.filter(o => o.s.after <= 0.004).sort((a, b) => a.s.relief - b.s.relief);
+  if (first && opts.some(o => o.r.p.id === first)) order = [first];
+  else if (covers.length) order = [covers[0].r.p.id];
+  else order = [opts.slice().sort((a, b) => b.s.relief - a.s.relief)[0].r.p.id];
+  let sim = simPlanUse(order);
+  for (const o of opts.filter(o => !order.includes(o.r.p.id)).sort((a, b) => b.s.relief - a.s.relief)) {
+    if (sim.after <= 0.004) break;
+    order.push(o.r.p.id); sim = simPlanUse(order);
+  }
+  return { opts, order, sim };
+}
+const startsOverText = p => { const n = countPaydays(today, parse(p.due)); return `${esc(p.name)} starts over: ${fmt(p.amount / n)} per payday until ${short(parse(p.due))}`; };
+function renderPlanUse() {
+  const c = S.planUse, short_ = shortfall(), ans = S.planAns;
+  $("planUseAskRow").hidden = !!c; $("planUseDoneRow").hidden = !c;
+  if (c) {
+    $("planUseCard").hidden = !!c.moved;
+    $("planUseMoved").hidden = !(c.mv > 0.004);
+    $("planUseMsg").innerHTML = `You used the money set aside for ${c.plans.map(x => `<b>${esc(x.name)}</b>`).join(" and ")}, so ${c.plans.length > 1 ? "they start" : "it starts"} over from $0.${c.mv > 0.004 ? ` Move <b class="num">${fmt(c.mv)}</b> from savings to checking in your bank app.` : ""} Tap Undo if you changed your mind.`;
+    return;
+  }
+  const answered = ans && iso(today) < ans.until && short_ <= ans.short + 1;
+  const show = short_ > 0.004 && freeSav() < 0.005 && earmark().prior > 0.004 && !answered && !payState().waiting;
+  const pk = show ? planUsePick() : null;
+  $("planUseCard").hidden = !pk;
+  if (pk) {
+    const list = pk.opts.map(o => `<b>${esc(o.r.p.name)}</b> ${fmt(o.r.prior)}`).join(", ");
+    $("planUseMsg").innerHTML = `You're <b class="num" style="color:var(--bad)">${fmt(short_)}</b> short before payday, even after your free savings. You have money set aside for planned buys: ${list}. Using it makes that plan start over from $0. Nothing is touched unless you say yes.`;
+  }
+}
+let planFirst = "";
+function openPlanUse() {
+  const pk = planUsePick(planFirst); if (!pk) return;
+  planFirst = pk.order[0];
+  const M = money(), ids = pk.order, plans = ids.map(id => S.plans.find(x => x.id === id));
+  $("planUsePick").innerHTML = pk.opts.length > 1 ? `<p class="note">Take it from:</p>` + pk.opts.map(o => `<button class="btn ghost sm" type="button" data-pufirst="${o.r.p.id}" aria-pressed="${o.r.p.id === planFirst}" style="justify-content:space-between;${o.r.p.id === planFirst ? "border-color:var(--teal)" : ""}"><span>${esc(o.r.p.name)}</span><span class="num">${fmt(o.r.prior)} set aside</span></button>`).join("") : "";
+  $("planUsePv").innerHTML = `
+    <div><span>Left over until payday</span><span class="num"><span class="was">${fmt(M.left)}</span><b class="${pk.sim.after <= 0.004 ? "pos" : "neg"}">${fmt(M.left + pk.sim.relief)}</b></span></div>
+    ${pk.sim.mv > 0.004 ? `<div><span>Move to checking</span><span class="num"><b>${fmt(pk.sim.mv)}</b></span></div>` : ""}`;
+  $("planUseStart").innerHTML = plans.map(p => `<div><span>${startsOverText(p)}</span></div>`).join("");
+  $("planUseNote").textContent = `${plans.map(p => p.name).join(" and ")} ${plans.length > 1 ? "go" : "goes"} back to $0 saved.${pk.sim.mv > 0.004 ? ` Move ${fmt(pk.sim.mv)} from savings into checking in your bank app. Shadow Coin adds it to your balance now${bankLinked() ? " and your next bank sync confirms it" : ""}.` : ""}${pk.sim.after > 0.004 ? ` You'd still be ${fmt(pk.sim.after)} short.` : ""} You can undo this until payday.`;
+  $("planUseGo").textContent = `Use ${plans.map(p => p.name).join(" and ")} money`;
+  openSheet("planUseSheet");
+}
+$("planUseOpen").addEventListener("click", () => { planFirst = ""; openPlanUse(); });
+$("planUsePick").addEventListener("click", e => { const b = e.target.closest("[data-pufirst]"); if (b) { planFirst = b.dataset.pufirst; openPlanUse(); } });
+$("planUseHide").addEventListener("click", () => { S.planAns = { until: coverUntil(), short: shortfall() }; save(); renderPlanUse(); });
+$("planUseGo").addEventListener("click", () => {
+  const pk = planUsePick(planFirst); if (!pk) return;
+  const E = earmark(), rec = { date: iso(today), until: coverUntil(), plans: [], mv: 0, savWas: S.savings || 0, sav: false, bal: false };
+  let freed = 0;
+  pk.order.forEach(id => {
+    const p = S.plans.find(x => x.id === id), r = E.rows.find(x => x.p === p);
+    rec.plans.push({ id, name: p.name, added: p.added, rs: !!p.rs }); freed += r ? r.inSav : 0;
+    p.added = iso(today); p.rs = true;
+  });
+  const after = shortfall();
+  if (after > 0.004 && freed > 0.004) {
+    rec.mv = r2(Math.min(after, freed, S.savings || 0)); rec.sav = rec.bal = rec.mv > 0;
+    S.savings = r2((S.savings || 0) - rec.mv); S.balance = r2(S.balance + rec.mv);
+  }
+  S.planUse = rec; S.planAns = null;
+  closeSheet("planUseSheet");
+  commit(`Used planned buy money`);
+});
+// take it back: only reverses what a bank sync hasn't already replaced with the real numbers
+$("planUseUndo").addEventListener("click", () => {
+  const c = S.planUse; if (!c) return;
+  c.plans.forEach(x => { const p = S.plans.find(y => y.id === x.id); if (p) { p.added = x.added; if (x.rs) p.rs = true; else delete p.rs; } });
+  if (c.sav) S.savings = r2((S.savings || 0) + c.mv);
+  if (c.bal) S.balance = r2(S.balance - c.mv);
+  S.planUse = null; S.planAns = null;
+  commit("Planned buys put back");
+});
+$("planUseMoved").addEventListener("click", () => { if (!S.planUse) return; if (bankLinked()) S.planUse.moved = true; else S.planUse = null; commit("Got it"); });
+function planUseAfterSync(savFromBank, balFromBank) {
+  const c = S.planUse; if (!c) return;
+  if (balFromBank) c.bal = false;
+  if (!savFromBank) return;
+  c.sav = false;
+  const gone = r2(c.savWas - (S.savings || 0));   // what has left savings since they said yes
+  if (c.mv && gone >= c.mv - 0.01) c.mv = 0;
+  else if (c.mv && gone > 0.01) { c.mv = r2(c.mv - gone); c.savWas = S.savings; }
+}
+function planUseExpire() {
+  const c = S.planUse; if (!c || payState().waiting) return;
+  if (iso(today) >= c.until) { S.planUse = null; save(); }
 }
 function renderPayback() {
   const P = S.payback, open = P && P.items.filter(x => !x.done);
@@ -2950,6 +3111,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Planned buys are protected", "Money you've set aside for a planned buy stays set aside. If it's already in your savings, it isn't counted twice, and your \"use savings\" offer leaves it alone. If you're still short, Shadow Coin asks first before touching it, and that plan starts over from $0. You can undo it until payday."],
   ["Paid early or late?", "Shadow Coin now notices when your paycheck lands, early or late, and adjusts what you have left. Your normal schedule stays the same."],
   ["Reminders", "Fixed a bug where opening or updating the app right when a reminder was due could make it disappear."],
   ["Bills marked paid faster", "With your bank linked, Chime alerts now mark bills paid right away. When the charge posts, the bill shows Confirmed by bank."],
@@ -3395,6 +3557,7 @@ renderSummary = function () {
   const M = money();
   if (M.payIn) $("math").insertAdjacentHTML("beforeend", `<div><span>Paycheck (not in your balance yet)</span><span class="num">+${fmt(M.payIn)}</span></div>`);
   if (M.fromSav) $("math").insertAdjacentHTML("beforeend", `<div><span>From savings (waiting on transfer)</span><span class="num">+${fmt(M.fromSav)}</span></div>`);
+  if (M.fromPlan) $("math").insertAdjacentHTML("beforeend", `<div><span>From planned buy money (waiting on transfer)</span><span class="num">+${fmt(M.fromPlan)}</span></div>`);
   if (M.payback) $("math").insertAdjacentHTML("beforeend", `<div><span>Paying savings back</span><span class="num">−${fmt(M.payback)}</span></div>`);
   if (S.savings > 0.004) $("math").insertAdjacentHTML("beforeend", `<div class="sub"><span>Savings (kept separate)</span><span class="num" style="color:var(--muted)">${fmt(S.savings)}</span></div>`);
   renderCover();
@@ -3406,11 +3569,11 @@ function ensureState() {
   S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= []; S.calc.coupons ||= [];
   S.kroger ||= { id: "", secret: "", zip: "", loc: "", locName: "", token: "", exp: 0 };
   S.pay ||= {}; S.payNot ||= []; S.paySince ||= iso(today); S.payer ||= "";
-  S.savings ??= 0; S.payback ??= null; S.cover ??= null; S.early ||= []; S.billAlerts ??= false; S.billLinks ||= {}; S.billAsk ||= []; S.billSeen ||= [];
+  S.savings ??= 0; S.payback ??= null; S.cover ??= null; S.planUse ??= null; S.planAns ??= null; S.early ||= []; S.billAlerts ??= false; S.billLinks ||= {}; S.billAsk ||= []; S.billSeen ||= [];
 }
 const _render = render;
 render = function () {
-  ensureState(); payDetect = bankLinked() || notifOn(); payTick(); coverExpire();
+  ensureState(); payDetect = bankLinked() || notifOn(); payTick(); coverExpire(); planUseExpire();
   _render();
   renderPay(); renderBillAsk(); syncBillAlerts();
   if (document.activeElement !== $("savingsIn")) $("savingsIn").value = S.savings || "";
@@ -3418,7 +3581,7 @@ render = function () {
   $("savingsIn").disabled = !!fromBank;
   $("savingsIn").title = fromBank ? "Filled in from " + fromBank.name : "";
   document.querySelector('label[for="savingsIn"]').textContent = fromBank ? `Savings (from ${fromBank.name}, kept separate)` : "Savings (optional, kept separate)";
-  renderPayback(); renderTrends(); renderCal(); renderThemes(); renderIcons(); renderImage(); renderLock(); renderBackup(); renderSnap(); renderSaved(); renderKroger();
+  renderPlanUse(); renderPayback(); renderTrends(); renderCal(); renderThemes(); renderIcons(); renderImage(); renderLock(); renderBackup(); renderSnap(); renderSaved(); renderKroger();
   $("calcScan").hidden = !(window.Android && window.Android.scanBarcode);
 };
 
