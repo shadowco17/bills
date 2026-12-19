@@ -1975,7 +1975,20 @@ function renderNotif() {
 }
 document.addEventListener("click", e => { if (e.target.id === "notifBtn") window.Android.openNotifAccess(); });
 
+// The bank feed can drop the minus sign on an overdrawn (SpotMe) balance. If the newest Chime alert
+// (within a day) says the same amount but negative, trust the alert.
+function keepMinus() {
+  const n = S.notif || {}, day = 24 * 3600000;
+  let best = n.bal && n.bal.at ? n.bal : null;
+  (n.recent || []).forEach(r => {
+    if (!r || !r.text || !r.at || (best && best.at >= r.at)) return;
+    const p = parseAlert("", r.text);
+    if (p.balance != null) best = { v: p.balance, at: r.at };
+  });
+  if (best && best.v < 0 && S.balance > 0 && Date.now() - best.at < day && Math.abs(S.balance + best.v) < 0.01) S.balance = best.v;
+}
 function render() {
+  keepMinus();
   const a = document.activeElement;
   if (a !== $("balance")) $("balance").value = S.balance;
   if (a !== $("heroBal")) $("heroBal").value = S.balance;
