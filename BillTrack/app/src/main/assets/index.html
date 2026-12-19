@@ -857,6 +857,10 @@ function occDate(b, k) {
   if (b.unit === "once") return parse(b.first);
   const f = parse(b.first), y = f.getFullYear(), m = f.getMonth() + k * b.every;
   const last = new Date(y, m + 1, 0).getDate();
+  if (b.nth) {   // a weekday pattern: "2nd Tuesday", or the last one of the month (nth -1)
+    if (b.nth < 0) { const d = new Date(y, m, last); return addDays(d, -((d.getDay() - b.wd + 7) % 7)); }
+    const d1 = new Date(y, m, 1); return new Date(y, m, 1 + (b.wd - d1.getDay() + 7) % 7 + (b.nth - 1) * 7);
+  }
   return new Date(y, m, Math.min(b.day, last));
 }
 const maxK = b => b.unit === "once" ? 0 : (b.count ? b.count - 1 : Infinity);
@@ -888,6 +892,7 @@ function viewItems() {
 function freqLabel(b) {
   if (b.unit === "once") return "one time";
   if (b.unit === "day") return b.every === 7 ? "weekly" : b.every === 14 ? "every 2 weeks" : `every ${b.every} days`;
+  if (b.nth) return `${b.nth < 0 ? "last" : ordinal(b.nth)} ${dowName(new Date(2026, 1, 1 + b.wd))} of ${b.every === 1 ? "the month" : `every ${b.every} months`}`;
   return b.every === 1 ? "monthly" : `every ${b.every} months`;
 }
 function counterText(b, k) {
@@ -1233,12 +1238,12 @@ function settleBill(low, a, date, fromAlert) {
     if (!(fromAlert && bankLinked())) S.early = S.early.filter(x => x !== e.x);   // the bank's own copy is still coming
     const was = e.b.how && e.b.how[e.x.k];
     noteHow(e.b, e.x.k, fromAlert ? "alert" : "bank", a, date, !!was);
-    if (Math.abs(e.x.amt - a) >= 0.01 && e.b.unit === "month") setCur(e.b, e.x.k, a);
+    if (Math.abs(e.x.amt - a) >= 0.01 && (e.b.unit === "month" || e.b.pattern === "days")) setCur(e.b, e.x.k, a);
     return { b: e.b, already: true, confirmed: !fromAlert };
   }
   if (!hit) return null;
   hit.b.paid.push(hit.k);
-  if (Math.abs(hit.exp - a) >= 0.01 && hit.b.unit === "month") setCur(hit.b, hit.k, a);
+  if (Math.abs(hit.exp - a) >= 0.01 && (hit.b.unit === "month" || hit.b.pattern === "days")) setCur(hit.b, hit.k, a);
   noteHow(hit.b, hit.k, fromAlert ? "alert" : "bank", a, date);
   if (fromAlert && bankLinked()) noteEarly(hit.b, hit.k, a);
   learnBill(hit.b);
@@ -1360,7 +1365,7 @@ function billRow(it, editable) {
   const how = it.paid ? howText(b, it.k) : "";
   if (how) meta += `<br><span style="color:var(${/hasn't/.test(how) ? "--warn" : "--teal"})">${how}</span>`;
   let extra = "";
-  if (editable && b.unit === "month" && !it.paid) {
+  if (editable && (b.unit === "month" || b.pattern === "days") && !it.paid) {
     const diff = it.cur == null ? 0 : it.cur - b.amount;
     const dtxt = it.cur == null ? '<span class="diff">Using usual</span>'
       : Math.abs(diff) < 0.005 ? '<span class="diff">Same as usual</span>'
@@ -1813,27 +1818,54 @@ function learnPayday() {
     : `Your last 2 paychecks came on a ${dowName(nd)}, ${nDays(Math.abs(off))} ${off < 0 ? "early" : "late"}, so payday is now ${dowName(nd)}.`;
   movedNote({ kind: "pay", id: "pay", text, undo: { payAnchor: was, pay: wasPay, paySince: wasSince } });
 }
+/** Finds the pattern in a bill's real dates: the due dates its alerts gave, else the days it was paid. */
 function learnBill(b) {
   if (!S.learnDates || S.sample || !b || b.unit === "once") return;
-  const ks = Object.keys(b.how || {}).map(Number).filter(k => isPaidK(b, k) && b.how[k].date && k > (b.learnK ?? -1)).sort((x, y) => y - x);
-  if (ks.length < 2 || ks[0] - ks[1] !== 1) return;
-  const [a, c] = ks.map(k => ({ k, due: occDate(b, k), paid: parse(b.how[k].date) }));
-  const offA = Math.round((a.paid - a.due) / DAY), offC = Math.round((c.paid - c.due) / DAY);
-  if (!offA || Math.abs(offA) > 10) return;
-  const undo = { day: b.day, first: b.first, learnK: b.learnK };
-  let text;
-  if (b.unit === "month") {
-    // same day of the month both times, inside the month it was due
-    if (a.paid.getDate() !== c.paid.getDate() || monthKey(a.paid) !== monthKey(a.due) || monthKey(c.paid) !== monthKey(c.due)) return;
-    b.day = a.paid.getDate();
-    text = `${b.name} was paid on the ${ordinal(b.day)} the last 2 times, so it's now due the ${ordinal(b.day)}.`;
-  } else {
-    if (offC !== offA) return;
-    b.first = iso(addDays(parse(b.first), offA));
-    text = `${b.name} was paid ${nDays(Math.abs(offA))} ${offA < 0 ? "early" : "late"} the last 2 times, so its dates moved to ${dowName(a.paid)}s.`;
+  const real = {};
+  Object.entries(b.how || {}).forEach(([k, h]) => { if (h && h.date && isPaidK(b, +k)) real[k] = h.date; });
+  Object.entries(b.dueSeen || {}).forEach(([k, d]) => { real[k] = d; });
+  // the newest payments in a row, since the last time the schedule was changed
+  const all = Object.keys(real).map(Number).filter(k => k > (b.learnK ?? -1)).sort((x, y) => y - x), ks = [];
+  for (const k of all) { if (ks.length && ks[ks.length - 1] - k !== 1) break; ks.push(k); if (ks.length === 3) break; }
+  if (ks.length < 2) return;
+  const pts = ks.map(k => ({ k, due: occDate(b, k), d: parse(real[k]) }));   // newest first
+  if (pts.every(p => iso(p.d) === iso(p.due))) return;                       // already right
+  if (pts.some(p => Math.abs(p.d - p.due) / DAY > (b.unit === "day" ? Math.min(12, b.every / 2) : 20))) return;   // too far off to be the same payment
+  const undo = { day: b.day, first: b.first, unit: b.unit, every: b.every, nth: b.nth, wd: b.wd, pattern: b.pattern };
+  const set = (text, how) => { how(); b.learnK = pts[0].k; movedNote({ kind: "bill", id: b.id, text, undo }); };
+  const n = pts.length, days = pts.map(p => p.d.getDate()), [a] = pts;
+
+  if (b.unit === "day") {   // weekly / every 2 weeks: same shift each time
+    const offs = pts.slice(0, 2).map(p => Math.round((p.d - p.due) / DAY));
+    if (offs[0] !== offs[1]) return;
+    return set(`${b.name} came ${nDays(Math.abs(offs[0]))} ${offs[0] < 0 ? "early" : "late"} the last 2 times, so its dates moved to ${dowName(a.d)}s.`, () => { b.first = iso(addDays(parse(b.first), offs[0])); });
   }
-  b.learnK = a.k;
-  movedNote({ kind: "bill", id: b.id, text, undo });
+  if (pts.some(p => monthKey(p.d) !== monthKey(p.due))) return;              // crossed into another month: can't tell
+  // 1. same day of the month every time (2 is enough)
+  if (days[0] === days[1]) {
+    if (b.day === days[0] && !b.nth && b.pattern !== "days") return;
+    return set(`${b.name} came on the ${ordinal(days[0])} the last 2 times, so it's now due the ${ordinal(days[0])}.`, () => { b.unit = "month"; b.day = days[0]; delete b.nth; delete b.pattern; });
+  }
+  if (n < 3) return;   // anything else needs 3 to be sure
+  const gaps = [Math.round((pts[0].d - pts[1].d) / DAY), Math.round((pts[1].d - pts[2].d) / DAY)];
+  const wd = a.d.getDay(), sameWd = pts.every(p => p.d.getDay() === wd);
+  const isLast = d => addDays(d, 7).getMonth() !== d.getMonth(), nthOf = d => Math.ceil(d.getDate() / 7);
+  // 2. same number of days apart (every 30 days, every 4 weeks)
+  if (gaps[0] === gaps[1] && gaps[0] >= 20 && gaps[0] <= 45 && b.every === 1) {
+    const g = gaps[0];
+    return set(`${b.name} came every ${g} days the last 3 times, so it now repeats every ${g} days.`, () => { b.unit = "day"; b.every = g; b.first = iso(addDays(a.d, -a.k * g)); b.pattern = "days"; delete b.nth; });
+  }
+  // 3. same weekday of the month (2nd Tuesday, last Friday)
+  if (sameWd && (pts.every(p => nthOf(p.d) === nthOf(a.d)) || pts.every(p => isLast(p.d)))) {
+    const nth = pts.every(p => isLast(p.d)) && !pts.every(p => nthOf(p.d) === nthOf(a.d) && nthOf(a.d) <= 4) ? -1 : nthOf(a.d);
+    if (nth > 4) return;
+    return set(`${b.name} came on the ${nth < 0 ? "last" : ordinal(nth)} ${dowName(a.d)} the last 3 times, so it's now due then each month.`, () => { b.nth = nth; b.wd = wd; delete b.pattern; });
+  }
+  // 4. no clean pattern but it stays in a few days' range: plan on the earliest so it's never late
+  const lo = Math.min(...days), hi = Math.max(...days);
+  if (hi - lo <= 7 && (b.day !== lo || b.nth)) {
+    return set(`${b.name} moves around between the ${ordinal(lo)} and ${ordinal(hi)}, so Shadow Coin plans on the ${ordinal(lo)} so you're never late.`, () => { b.day = lo; delete b.nth; delete b.pattern; });
+  }
 }
 function ordinal(n) { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 function renderMoved() {
@@ -1847,7 +1879,7 @@ $("movedCard").addEventListener("click", e => {
   const m = S.moved[0]; S.moved = S.moved.slice(1);
   if (b.hasAttribute("data-mvundo") && m) {
     if (m.kind === "pay") { S.payAnchor = m.undo.payAnchor; S.pay = m.undo.pay; S.paySince = m.undo.paySince; }
-    else { const x = S.bills.find(y => y.id === m.id); if (x) { x.day = m.undo.day; x.first = m.undo.first; } }   // learnK stays, so it won't move again for the same 2 payments
+    else { const x = S.bills.find(y => y.id === m.id); if (x) { Object.assign(x, m.undo); ["nth", "wd", "pattern"].forEach(f => { if (x[f] == null) delete x[f]; }); } }   // learnK stays, so it won't move again for the same 2 payments
     commit("Put back");
   } else commit();
 });
@@ -1919,6 +1951,7 @@ function applyBillAlert(b, amount, due) {
   const o = occsBetween(b, addDays(today, -15), addDays(today, 60)).filter(x => !isPaidK(b, x.k) && (!due || Math.abs(x.d - target) / DAY <= 20))
     .sort((x, y) => Math.abs(x.d - target) - Math.abs(y.d - target))[0];
   if (!o) return `${b.name}: no unpaid payment near that date`;
+  if (due) { (b.dueSeen ||= {})[o.k] = due; learnBill(b); }
   const was = itemFor(b, o.k, o.d).amt;
   if (Math.abs(was - amount) < 0.005) return `${b.name} is already ${fmt(amount)}`;
   setCur(b, o.k, amount);
@@ -2217,7 +2250,9 @@ function openBillSheet(id, tx) {
     $("bCount").value = b.count && b.unit !== "once" ? b.count : "";
     $("bMatch").value = b.match || "";
     $("bDateLbl").textContent = b.count ? `Due date for payment ${next.k + 1}` : "Next due date";
+    keepPat = (b.nth || b.pattern) ? { r: $("bRepeat").value, d: $("bDate").value } : null;
   } else {
+    keepPat = null;
     editK = 0;
     $("billTitle").textContent = tx ? "Make a bill from this charge" : "Add bill";
     $("bDateLbl").textContent = "First due date";
@@ -2228,6 +2263,8 @@ function openBillSheet(id, tx) {
   openSheet("billSheet");
   setTimeout(() => (id ? $("bAmt") : $("bName")).focus(), 50);
 }
+let keepPat = null;
+const patKept = () => keepPat && $("bRepeat").value === keepPat.r && $("bDate").value === keepPat.d;
 function billFormUpdate() {
   const r = $("bRepeat").value;
   $("bEveryField").hidden = r !== "months";
@@ -2244,6 +2281,7 @@ function billFormUpdate() {
   else if (n) { const last = occDate(tmp, n - 1); txt = `${n} payments of ${fmt(amt)} (${fmt(amt * n)} total), ${freqLabel(tmp)}, ${short(d)} to ${short(last)}${last.getFullYear() !== d.getFullYear() ? " " + last.getFullYear() : ""}.`; }
   else txt = `${fmt(amt)} ${freqLabel(tmp)} starting ${short(d)}, no end date.`;
   if (!editId && d < today && r !== "once") txt += paidOn ? " Payments dated before today count as already paid." : " The latest payment before today stays unpaid.";
+  if (patKept()) { const b = S.bills.find(x => x.id === editId); txt = `${fmt(amt)}, ${freqLabel(b)}. Shadow Coin found this pattern; change the date or repeat to set your own.`; }
   $("bPreview").textContent = txt;
 }
 ["bRepeat", "bAmt", "bCount", "bDate", "bEvery"].forEach(id => { $(id).addEventListener("input", billFormUpdate); $(id).addEventListener("change", billFormUpdate); });
@@ -2254,6 +2292,8 @@ $("billForm").addEventListener("submit", e => {
   const spec = { name: $("bName").value.trim(), amount: num($("bAmt").value), repeat: r, every: +$("bEvery").value, date: d, count: parseInt($("bCount").value) || 0, match: $("bMatch").value.trim() };
   if (editId) {
     const b = S.bills.find(x => x.id === editId), fresh = makeBill(spec);
+    if (patKept()) { Object.assign(b, { name: fresh.name, amount: fresh.amount, count: fresh.count, match: fresh.match }); closeSheet("billSheet"); commit("Bill updated"); return; }
+    delete b.nth; delete b.wd; delete b.pattern; b.learnK = editK - 1;
     // keep payment numbering: move the schedule so payment #editK lands on the chosen date
     const k0 = fresh.unit === "once" ? 0 : editK;
     Object.assign(b, { name: fresh.name, amount: fresh.amount, repeat: r, unit: fresh.unit, every: fresh.every, count: fresh.count, day: d.getDate(), match: fresh.match });
