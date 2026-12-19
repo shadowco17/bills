@@ -1284,6 +1284,8 @@ async function bankSync(manual) {
     if (acct) {
       const bal = parseFloat(acct["available-balance"] ?? acct.balance);
       if (!isNaN(bal)) S.balance = Math.round(bal * 100) / 100;
+      const nb = S.notif && S.notif.bal;
+      if (nb && nb.v < 0 && Date.now() - nb.at < 12 * 3600000 && Math.abs(Math.abs(S.balance) - Math.abs(nb.v)) < 0.01) S.balance = nb.v;   // keep the minus sign from Chime's alert
       res = processTxns(acct.transactions || []);
       payFromBank(acct.transactions || []);
     }
@@ -1932,6 +1934,11 @@ function processNotifs() {
     let result = p.skip || "";
     const check = !p.skip && p.kind === "in" && paycheckIn({ amt: p.amount, text: p.all, name: p.name, date, by: "alert", bal: !bankLinked() && p.balance != null, logged: !bankLinked() });
     if (p.balance != null && !bankLinked()) { S.balance = p.balance; result = result || "balance"; }
+    if (p.balance != null) {
+      S.notif.bal = { v: p.balance, at: n.at || Date.now() };
+      // bank feed can drop the minus sign on an overdrawn (SpotMe) balance: same amount, opposite sign -> trust Chime's alert
+      if (bankLinked() && p.balance < 0 && Math.abs(Math.abs(S.balance) - Math.abs(p.balance)) < 0.01) S.balance = p.balance;
+    }
     // Chime can send two alerts for one purchase (the purchase, and SpotMe covering it)
     const twin = !p.skip && p.kind === "out" && (S.notif.last || []).some(x => x.a === p.amount && x.spot !== p.spot && Math.abs(x.at - n.at) < 30 * 60000);
     if (!p.skip && p.kind === "out") S.notif.last = [...(S.notif.last || []), { a: p.amount, spot: p.spot, at: n.at }].slice(-10);
