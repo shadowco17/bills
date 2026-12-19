@@ -305,6 +305,7 @@ form.add > * { min-width: 0; }
   </div>
 
   <div class="cover-card pay-card" id="payCard" hidden role="status"></div>
+  <div class="cover-card" id="movedCard" hidden role="status"></div>
   <div class="cover-card" id="coverCard" hidden role="status">
     <div id="coverMsg"></div>
     <div class="row" id="coverAskRow"><button class="btn ghost sm" id="coverHide" type="button">Not now</button><button class="btn sm" id="coverOpen" type="button">Preview using savings</button></div>
@@ -350,6 +351,7 @@ form.add > * { min-width: 0; }
     <div class="card">
       <h3>Groceries</h3><div id="groceryMini"></div>
       <h3>Gas</h3><div id="gasMini"></div>
+      <h3>Eating out</h3><div id="eatMini"></div>
     </div>
     <h2>Compared to last month</h2>
     <div class="seg" role="group" aria-label="Compare">
@@ -435,6 +437,18 @@ form.add > * { min-width: 0; }
       <div class="list" id="gasList"></div>
     </div>
 
+    <h2>Eating out this month</h2>
+    <div class="card">
+      <div class="field"><label for="eatBudget">Monthly eating out budget</label><input id="eatBudget" type="number" inputmode="decimal" step="0.01" min="0"></div>
+      <div id="eatFull"></div>
+      <form class="grid2" id="eatForm">
+        <div class="field"><label for="eatAmt">Amount</label><input id="eatAmt" type="number" inputmode="decimal" step="0.01" min="0" required></div>
+        <div class="field"><label for="eatWhere">Where</label><input id="eatWhere" type="text" maxlength="40" placeholder="Optional"></div>
+        <button class="btn full" type="submit">Log meal</button>
+      </form>
+      <div class="list" id="eatList"></div>
+    </div>
+
     <h2>Income this month</h2>
     <div class="card">
       <div class="split"><span>Received so far</span><span class="num pos" id="incTotal">$0.00</span></div>
@@ -482,6 +496,8 @@ form.add > * { min-width: 0; }
         <div class="field" id="anchorField"><label for="payAnchor">A recent payday</label><input id="payAnchor" type="date"></div>
         <div class="field"><span class="lbl">Next payday</span><div class="num pos" id="nextPay" style="padding:10px 0">—</div></div>
         <div class="field full" id="payEarlyRow" hidden><button class="btn ghost" id="payEarlyBtn" type="button">I already got paid</button></div>
+        <div class="field full"><span class="lbl">When 2 paychecks or 2 bill payments in a row land on a different day</span>
+          <div class="seg" role="group" aria-label="Move dates to match"><button type="button" id="learnOn" aria-pressed="true">Move the dates for me</button><button type="button" id="learnOff" aria-pressed="false">Leave them</button></div></div>
         <div class="field full"><label for="payAmt">Paycheck amount (helps spot your paycheck when it lands)</label><input id="payAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 1200"></div>
         <div class="field full"><label for="savingsIn">Savings (optional, kept separate)</label><input id="savingsIn" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 500"></div>
       </div>
@@ -783,6 +799,8 @@ const STATES = {AL:["Alabama",3,4],AK:["Alaska",0,0],AZ:["Arizona",0,5.6],AR:["A
 const GAS_WORDS = ["shell","exxon"," mobil ","chevron","bp#"," bp ","valero","marathon","speedway","circle k","7-eleven","7 eleven","quiktrip","qt #"," qt ","racetrac","raceway","wawa","sheetz","casey","murphy usa","murphy oil","sunoco","phillips 66","conoco","citgo","love's","loves travel","pilot","flying j","buc-ee","kum & go","kum&go","maverik","holiday station","texaco","arco","sinclair","fuel"," gas "];
 const GROC_WORDS = ["walmart","wal-mart","wm supercenter","kroger","aldi","h-e-b","heb ","costco","sam's club","sams club","target","publix","safeway","albertsons","whole foods","trader joe","food lion","meijer","hy-vee","hyvee","winco","sprouts","wegmans","shoprite","harris teeter","piggly","save a lot","save-a-lot","food 4 less","ralphs","vons","jewel","fred meyer","king soopers","dillons","fry's food","grocery","supermarket","market basket","brookshire","fiesta mart","el super","cub foods","schnucks","dierbergs","food city","ingles","giant eagle","lidl"];
 
+const EAT_WORDS = ["mcdonald","burger king","wendy","taco bell","chick-fil-a","chickfila","sonic drive","popeyes","kfc","subway","domino","pizza hut","papa john","little caesar","starbucks","dunkin","doordash","uber eats","ubereats","grubhub","restaurant","waffle house","cracker barrel","applebee","chili's","zaxby","raising cane","whataburger","arby","dairy queen","jack in the box","panda express","chipotle","five guys","ihop","denny","olive garden","texas roadhouse","buffalo wild","wingstop","jimmy john","jersey mike","firehouse sub","krispy kreme","bojangles","church's","hardee","checkers","steak n shake","culver","cook out","cookout","shipley","pizza","grill","diner","cafe","bbq","sushi","hibachi","wings","taqueria","bakery","coffee"];
+
 /* ---------- pay schedule ---------- */
 function isPayday(d) {
   const f = S.payFreq, a = parse(S.payAnchor);
@@ -887,7 +905,7 @@ function makeBill({ name, amount, repeat, every, date, count, match }) {
 /* ---------- state ---------- */
 function blankState(keep) {
   return { sample: false, balance: 0, payFreq: keep?.payFreq || "biweekly", payAnchor: keep?.payAnchor || "", remindTime: keep?.remindTime || "09:00",
-    groceryBudget: 0, gasBudget: 0, month: curMonth, bills: [], groceries: [], gas: [], plans: [], inbox: [],
+    groceryBudget: 0, gasBudget: 0, eatBudget: 0, month: curMonth, bills: [], groceries: [], gas: [], eat: [], plans: [], inbox: [],
     stations: keep?.stations || [], income: [], hist: {}, payAmt: keep?.payAmt || 0, gasStation: keep?.gasStation || "",
     calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null, sfGuideDone: !!keep?.sfGuideDone, notif: keep?.notif || { recent: [] },
     snap: keep?.snap ? { ...keep.snap, log: [] } : { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }, prices: keep?.prices || {},
@@ -897,7 +915,7 @@ function sampleState() {
   const s = blankState();
   const [ms] = monthBounds(curMonth);
   const inMonth = d => new Date(ms.getFullYear(), ms.getMonth(), Math.min(Math.max(1, d), 28));
-  Object.assign(s, { sample: true, balance: 1840, payAnchor: iso(addDays(today, -5)), groceryBudget: 400, gasBudget: 160 });
+  Object.assign(s, { sample: true, balance: 1840, payAnchor: iso(addDays(today, -5)), groceryBudget: 400, gasBudget: 160, eatBudget: 120 });
   const rent = makeBill({ name: "Rent", amount: 950, repeat: "monthly", date: inMonth(1) }); rent.paid = [0];
   const elec = makeBill({ name: "Electric", amount: 110, repeat: "monthly", date: inMonth(today.getDate() - 2) }); elec.cur = { k: 0, amount: 138.4 };
   const klarna = makeBill({ name: "Klarna - headphones", amount: 37.5, repeat: "biweekly", date: addDays(today, -16), count: 4, match: "klarna" }); klarna.paid = [0];
@@ -907,6 +925,7 @@ function sampleState() {
     makeBill({ name: "Car insurance", amount: 690, repeat: "months", every: 6, date: addDays(today, 40) })];
   s.groceries = [ { id: uid(), amount: 86.2, month: curMonth, date: iso(today), store: "Kroger" }, { id: uid(), amount: 54.75, month: curMonth, date: iso(today), store: "Aldi" } ];
   s.gas = [ { id: uid(), amount: 41.3, gallons: 13.2, month: curMonth, date: iso(today), station: "QuikTrip" } ];
+  s.eat = [ { id: uid(), amount: 18.6, month: curMonth, date: iso(today), where: "Zaxby's" } ];
   s.plans = [
     { id: uid(), name: "New tires", amount: 600, added: iso(addDays(today, -20)), due: iso(addDays(today, 90)), mode: "save" },
     { id: uid(), name: "Projector mount parts", amount: 45, added: iso(today), due: "", mode: "now" } ];
@@ -942,7 +961,7 @@ if (!S) {
   try { old = JSON.parse(localStorage.getItem("billtrack.v2")); } catch (e) {}
   S = old && !old.sample ? migrateV2(old) : sampleState();
 }
-S.gas ||= []; S.inbox ||= []; S.gasBudget ??= 0; S.remindTime ||= "09:00";
+S.gas ||= []; S.eat ||= []; S.inbox ||= []; S.gasBudget ??= 0; S.eatBudget ??= 0; S.learnDates ??= true; S.moved ||= []; S.remindTime ||= "09:00";
 S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= [];
 S.snap ||= { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }; S.snap.log ||= []; S.prices ||= {}; S.calc.useSnap ??= true;
 const snapOn = () => !!(S.snap && S.snap.on);
@@ -998,6 +1017,7 @@ function catTotal(cat, m, upto) {
   if (cat === "bills") return billsTotal(m);
   if (cat === "groc") return logTotal(S.groceries, m, upto);
   if (cat === "gas") return logTotal(S.gas, m, upto);
+  if (cat === "eat") return logTotal(S.eat || [], m, upto);
   return incomeTotal(m, upto);
 }
 
@@ -1005,7 +1025,7 @@ function catTotal(cat, m, upto) {
 function monthRollover() {
   if (S.month === curMonth) return false;
   const [ms] = monthBounds(curMonth);
-  if (S.month && S.month < curMonth) S.hist[S.month] = { bills: billsTotal(S.month), groc: logTotal(S.groceries, S.month), gas: logTotal(S.gas, S.month), inc: incomeTotal(S.month) };
+  if (S.month && S.month < curMonth) S.hist[S.month] = { bills: billsTotal(S.month), groc: logTotal(S.groceries, S.month), gas: logTotal(S.gas, S.month), eat: logTotal(S.eat, S.month), inc: incomeTotal(S.month) };
   S.plans = S.plans.filter(p => p.mode !== "now");
   S.bills = S.bills.filter(b => {
     const mk = maxK(b);
@@ -1016,6 +1036,7 @@ function monthRollover() {
   const keep = monthKey(new Date(ms.getFullYear(), ms.getMonth() - 13, 1));
   S.groceries = S.groceries.filter(g => g.month >= keep);
   S.gas = S.gas.filter(g => g.month >= keep);
+  S.eat = S.eat.filter(g => g.month >= keep);
   S.income = S.income.filter(g => g.month >= keep);
   const hk = monthKey(new Date(ms.getFullYear(), ms.getMonth() - 24, 1));
   Object.keys(S.hist).forEach(k => { if (k < hk) delete S.hist[k]; });
@@ -1078,12 +1099,13 @@ function money() {
     if (!S.groceries.some(g => g.month === curMonth && g.date >= windowStart)) { gReleased = gLeft; gLeft = 0; }
   }
   const gasSpent = spentThisMonth(S.gas), gasLeft = Math.max(0, S.gasBudget - gasSpent);
+  const eatSpent = spentThisMonth(S.eat), eatLeft = Math.max(0, S.eatBudget - eatSpent);
   let saveAmt = 0, nowAmt = 0;
   S.plans.forEach(p => { const r = planInfo(p).reserved; if (p.mode === "now" || !p.due) nowAmt += r; else saveAmt += r; });
   const inSav = earmark().inSav;   // already sitting in savings for its plan: not taken out of checking too
   saveAmt = Math.max(0, saveAmt - inSav);
-  const left = S.balance - billsDue - gLeft - gasLeft - saveAmt - nowAmt;
-  return { items, billsDue, extraUsed, gSpent, gLeft, gSnap, gReleased, daysLeft, gasSpent, gasLeft, saveAmt, nowAmt, inSav, left };
+  const left = S.balance - billsDue - gLeft - gasLeft - eatLeft - saveAmt - nowAmt;
+  return { items, billsDue, extraUsed, gSpent, gLeft, gSnap, gReleased, daysLeft, gasSpent, gasLeft, eatSpent, eatLeft, saveAmt, nowAmt, inSav, left };
 }
 
 /* ---------- reminders: 7 days / 3 days / day-of / 7 days late for unpaid bills, plus paydays ---------- */
@@ -1219,6 +1241,7 @@ function settleBill(low, a, date, fromAlert) {
   if (Math.abs(hit.exp - a) >= 0.01 && hit.b.unit === "month") setCur(hit.b, hit.k, a);
   noteHow(hit.b, hit.k, fromAlert ? "alert" : "bank", a, date);
   if (fromAlert && bankLinked()) noteEarly(hit.b, hit.k, a);
+  learnBill(hit.b);
   return { b: hit.b, already: false };
 }
 function matchBill(low, a, date) {
@@ -1256,6 +1279,7 @@ function processTxns(txns) {
     if (date < ms || date < linked) return;   // only log spending from this month, after linking
     const name = cleanDesc(desc);
     if (GAS_WORDS.some(w => low.includes(w))) { S.gas.push({ id: uid(), amount: a, gallons: 0, month: monthKey(date), date: iso(date), station: name, bank: t.id }); res.gas++; return; }
+    if (EAT_WORDS.some(w => low.includes(w))) { S.eat.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), where: name, bank: t.id }); res.eat = (res.eat || 0) + 1; return; }
     if (GROC_WORDS.some(w => low.includes(w))) { S.groceries.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), store: name, bank: t.id }); res.groc++; return; }
     if (a >= 5) { S.inbox.push({ id: t.id, date: iso(date), amount: a, desc: name }); res.inbox++; }
   });
@@ -1295,7 +1319,7 @@ async function bankSync(manual) {
     if (S.cover && !sav && acct && (acct.transactions || []).some(t => Math.abs(parseFloat(t.amount) - S.cover.amt) < 0.01 && iso(new Date(t.posted * 1000)) >= S.cover.date)) S.cover = null;
     S.bank.lastSync = Date.now();
     S.bank.error = (data.errors || []).filter(e => !/date range/i.test(e)).join(" ");
-    const parts = [res.paid && `${res.paid} bill${res.paid > 1 ? "s" : ""} paid`, res.conf && `${res.conf} payment${res.conf > 1 ? "s" : ""} confirmed`, res.groc && `${res.groc} grocery`, res.gas && `${res.gas} gas`, res.inc && `${res.inc} deposit${res.inc > 1 ? "s" : ""}`, res.inbox && `${res.inbox} to review`].filter(Boolean);
+    const parts = [res.paid && `${res.paid} bill${res.paid > 1 ? "s" : ""} paid`, res.conf && `${res.conf} payment${res.conf > 1 ? "s" : ""} confirmed`, res.groc && `${res.groc} grocery`, res.gas && `${res.gas} gas`, res.eat && `${res.eat} eating out`, res.inc && `${res.inc} deposit${res.inc > 1 ? "s" : ""}`, res.inbox && `${res.inbox} to review`].filter(Boolean);
     commit(parts.length ? "Bank synced: " + parts.join(", ") : manual ? "Bank synced" : "");
   } catch (e) {
     S.bank.error = e.message; save(); render();
@@ -1429,6 +1453,7 @@ function renderSummary() {
     ${M.gSnap ? `<div class="sub"><span>SNAP covers</span><span class="num" style="color:var(--teal)">${fmt(M.gSnap)}</span></div>` : ""}
     ${M.gReleased ? `<div class="sub" title="The month ends in ${M.daysLeft + 1} day${M.daysLeft ? "s" : ""}. Log a grocery trip and the budget is held again."><span>Freed up, month ends in ${M.daysLeft + 1}d</span><span class="num" style="color:var(--teal)">+${fmt(M.gReleased)}</span></div>` : ""}
     <div><span>Gas budget left</span><span class="num">−${fmt(M.gasLeft)}</span></div>
+    ${S.eatBudget ? `<div><span>Eating out budget left</span><span class="num">−${fmt(M.eatLeft)}</span></div>` : ""}
     ${M.saveAmt ? `<div><span>Set aside for planned buys</span><span class="num">−${fmt(M.saveAmt)}</span></div>` : ""}
     ${M.inSav ? `<div class="sub" title="Money you already set aside is kept in savings for its plan, so it isn't counted twice."><span>Planned buys already in savings</span><span class="num">${fmt(M.inSav)}</span></div>` : ""}
     ${M.nowAmt ? `<div><span>Buying now</span><span class="num">−${fmt(M.nowAmt)}</span></div>` : ""}`;
@@ -1439,9 +1464,10 @@ function renderSummary() {
 
   $("groceryMini").innerHTML = $("groceryFull").innerHTML = meterHtml(M.gSpent, S.groceryBudget);
   $("gasMini").innerHTML = $("gasFull").innerHTML = meterHtml(M.gasSpent, S.gasBudget);
+  $("eatMini").innerHTML = $("eatFull").innerHTML = meterHtml(M.eatSpent, S.eatBudget);
 
   const first = new Date(today.getFullYear(), today.getMonth()+1, 1);
-  $("resetNote").textContent = `Grocery and gas logs and "count now" buys reset on ${first.toLocaleDateString("en-US",{month:"long",day:"numeric"})}. Bills roll to their next due date on their own.`;
+  $("resetNote").textContent = `Grocery, gas and eating out logs and "count now" buys reset on ${first.toLocaleDateString("en-US",{month:"long",day:"numeric"})}. Bills roll to their next due date on their own.`;
   renderHeroBank();
   planPreview();
   if (!$("calcSheet").hidden) renderCalcTotals();
@@ -1471,6 +1497,7 @@ function renderLists() {
         <button class="btn sm" type="button" data-ib="${esc(t.id)}" data-act="bill">Make bill</button>
         <button class="btn ghost sm" type="button" data-ib="${esc(t.id)}" data-act="groc">Grocery</button>
         <button class="btn ghost sm" type="button" data-ib="${esc(t.id)}" data-act="gas">Gas</button>
+        <button class="btn ghost sm" type="button" data-ib="${esc(t.id)}" data-act="eat">Eating out</button>
         <button class="btn ghost sm" type="button" data-ib="${esc(t.id)}" data-act="skip">Ignore</button>
       </div></div>`).join("");
 
@@ -1478,6 +1505,8 @@ function renderLists() {
   $("gList").innerHTML = gs.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.store || "Groceries")}</div><div class="meta">${short(parse(g.date))}${g.snap && snapOn() ? ` · <span style="color:var(--teal)">${fmt(g.snap)} SNAP</span>` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete trip" data-delg="${g.id}">×</button></div></div>`).join("");
   const gas = S.gas.filter(g => g.month === curMonth).slice().reverse();
   $("gasList").innerHTML = gas.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.station || "Gas")}</div><div class="meta">${short(parse(g.date))}${g.gallons ? ` · ${g.gallons} gal · ${fmt(g.amount / g.gallons)}/gal` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete fill-up" data-delgas="${g.id}">×</button></div></div>`).join("");
+  const eat = S.eat.filter(g => g.month === curMonth).slice().reverse();
+  $("eatList").innerHTML = eat.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.where || "Eating out")}</div><div class="meta">${short(parse(g.date))}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete meal" data-deleat="${g.id}">×</button></div></div>`).join("");
 
   const EM = earmark();
   $("planList").innerHTML = S.plans.length ? S.plans.map(p => {
@@ -1502,7 +1531,7 @@ function renderLists() {
 }
 
 let cmpMode = "sofar";
-const CATS = [["bills", "Bills", false], ["groc", "Groceries", false], ["gas", "Gas", false], ["inc", "Income", true]];
+const CATS = [["bills", "Bills", false], ["groc", "Groceries", false], ["gas", "Gas", false], ["eat", "Eating out", false], ["inc", "Income", true]];
 function renderCompare() {
   const d = today.getDate(), lastDays = monthBounds(prevMonth(curMonth))[1].getDate();
   const soFar = cmpMode === "sofar";
@@ -1639,6 +1668,7 @@ function paycheckIn({ amt, text, name, date, by, bal, logged }) {
 }
 function settlePay(k, rec) {
   S.pay[k] = { balWas: S.balance, ...rec };
+  learnPayday();
   S.coverAns = null; S.planAns = null;               // new pay period: an old answer about savings no longer fits
   if (S.cover) S.cover.until = iso(today);
   if (S.planUse) S.planUse.until = iso(today);
@@ -1759,6 +1789,68 @@ $("payCard").addEventListener("click", e => {
   }
 });
 $("payEarlyBtn").addEventListener("click", () => { const p = upcomingPay(), q = payState(); closeSheet("settingsSheet"); gotPaid(iso(q.ask ? q.last : p)); window.scrollTo(0, 0); });
+
+/* ---------- move dates to match: 2 paychecks or 2 payments in a row on the same different day ---------- */
+const dayDiff = (a, b) => Math.round((parse(a) - parse(b)) / DAY);
+const dowName = d => d.toLocaleDateString("en-US", { weekday: "long" });
+function movedNote(m) { S.moved = [m, ...(S.moved || []).filter(x => !(x.kind === m.kind && x.id === m.id))].slice(0, 5); }
+function learnPayday() {
+  if (!S.learnDates || S.sample || S.payFreq === "semimonthly" || !S.payAnchor) return;
+  const keys = [];   // the last two scheduled paydays in a row, newest first (a coming one only counts once it's paid)
+  for (let i = -8; i <= 70 && keys.length < 2; i++) { const d = addDays(today, -i); if (isPayday(d) && (keys.length || d <= today || payGot(d))) keys.push(iso(d)); }
+  const recs = keys.filter(k => k >= (S.paySince || "") && k >= (S.payLearnAt || "")).map(k => [k, S.pay[k]]).filter(([, x]) => x && x.got);
+  if (recs.length < 2) return;
+  const offs = recs.map(([k, x]) => dayDiff(x.got, k)), off = offs[0], max = S.payFreq === "weekly" ? 3 : 6;
+  if (!off || offs[1] !== off || Math.abs(off) > max) return;
+  if (S.payFreq === "monthly" && recs.some(([k]) => [0, 6].includes(parse(k).getDay()))) return;   // weekend paydays move on their own
+  const was = S.payAnchor, wasPay = JSON.parse(JSON.stringify(S.pay)), wasSince = S.paySince;
+  S.payAnchor = iso(addDays(parse(was), off));
+  const np = {}; Object.entries(S.pay).forEach(([k, x]) => { np[iso(addDays(parse(k), off))] = x; }); S.pay = np;
+  if (S.paySince) S.paySince = iso(addDays(parse(S.paySince), off));
+  S.payLearnAt = iso(addDays(parse(recs[0][0]), off + 1));
+  const nd = parse(recs[0][1].got);
+  const text = S.payFreq === "monthly" ? `Your last 2 paychecks came on the ${ordinal(nd.getDate())}, so payday is now the ${ordinal(nd.getDate())} of each month.`
+    : `Your last 2 paychecks came on a ${dowName(nd)}, ${nDays(Math.abs(off))} ${off < 0 ? "early" : "late"}, so payday is now ${dowName(nd)}.`;
+  movedNote({ kind: "pay", id: "pay", text, undo: { payAnchor: was, pay: wasPay, paySince: wasSince } });
+}
+function learnBill(b) {
+  if (!S.learnDates || S.sample || !b || b.unit === "once") return;
+  const ks = Object.keys(b.how || {}).map(Number).filter(k => isPaidK(b, k) && b.how[k].date && k > (b.learnK ?? -1)).sort((x, y) => y - x);
+  if (ks.length < 2 || ks[0] - ks[1] !== 1) return;
+  const [a, c] = ks.map(k => ({ k, due: occDate(b, k), paid: parse(b.how[k].date) }));
+  const offA = Math.round((a.paid - a.due) / DAY), offC = Math.round((c.paid - c.due) / DAY);
+  if (!offA || Math.abs(offA) > 10) return;
+  const undo = { day: b.day, first: b.first, learnK: b.learnK };
+  let text;
+  if (b.unit === "month") {
+    // same day of the month both times, inside the month it was due
+    if (a.paid.getDate() !== c.paid.getDate() || monthKey(a.paid) !== monthKey(a.due) || monthKey(c.paid) !== monthKey(c.due)) return;
+    b.day = a.paid.getDate();
+    text = `${b.name} was paid on the ${ordinal(b.day)} the last 2 times, so it's now due the ${ordinal(b.day)}.`;
+  } else {
+    if (offC !== offA) return;
+    b.first = iso(addDays(parse(b.first), offA));
+    text = `${b.name} was paid ${nDays(Math.abs(offA))} ${offA < 0 ? "early" : "late"} the last 2 times, so its dates moved to ${dowName(a.paid)}s.`;
+  }
+  b.learnK = a.k;
+  movedNote({ kind: "bill", id: b.id, text, undo });
+}
+function ordinal(n) { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+function renderMoved() {
+  const card = $("movedCard"), m = (S.moved || [])[0];
+  if (!m) { card.hidden = true; return; }
+  card.innerHTML = `<div><b>Dates updated</b></div><div>${esc(m.text)}</div><div class="row"><button class="btn ghost sm" type="button" data-mvundo>Undo</button><button class="btn sm" type="button" data-mvok>Got it</button></div>`;
+  card.hidden = false;
+}
+$("movedCard").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const m = S.moved[0]; S.moved = S.moved.slice(1);
+  if (b.hasAttribute("data-mvundo") && m) {
+    if (m.kind === "pay") { S.payAnchor = m.undo.payAnchor; S.pay = m.undo.pay; S.paySince = m.undo.paySince; }
+    else { const x = S.bills.find(y => y.id === m.id); if (x) { x.day = m.undo.day; x.first = m.undo.first; } }   // learnK stays, so it won't move again for the same 2 payments
+    commit("Put back");
+  } else commit();
+});
 
 /* ---------- Chime notifications: log purchases and deposits from Chime's alerts ---------- */
 const canNotif = () => !!(window.Android && window.Android.notifAccess);
@@ -1950,6 +2042,7 @@ function processNotifs() {
         const hit = settleBill(low, a, date, true);
         if (hit) { if (!hit.already) res.paid++; result = hit.b.name + (hit.already ? " was already paid" : " paid"); }
         else if (GAS_WORDS.some(w => low.includes(w))) { S.gas.push({ id: uid(), amount: a, gallons: 0, month: monthKey(date), date: iso(date), station: name }); res.gas++; result = "gas " + fmt(a); }
+        else if (EAT_WORDS.some(w => low.includes(w))) { S.eat.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), where: name }); res.eat = (res.eat || 0) + 1; result = "eating out " + fmt(a); }
         else if (GROC_WORDS.some(w => low.includes(w))) { S.groceries.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), store: name }); res.groc++; result = "grocery " + fmt(a); }
         else { S.inbox.push({ id: "n" + uid(), date: iso(date), amount: a, desc: name }); res.inbox++; result = "to sort " + fmt(a); }
       }
@@ -1957,7 +2050,7 @@ function processNotifs() {
     S.notif.recent.unshift({ at: n.at, text: p.all.slice(0, 140), result: result || "ignored" });
   });
   S.notif.recent = S.notif.recent.slice(0, 10);
-  const parts = [res.paid && `${res.paid} bill${res.paid > 1 ? "s" : ""} paid`, res.groc && `${res.groc} grocery`, res.gas && `${res.gas} gas`, res.inc && `${res.inc} deposit${res.inc > 1 ? "s" : ""}`, res.inbox && `${res.inbox} to sort`].filter(Boolean);
+  const parts = [res.paid && `${res.paid} bill${res.paid > 1 ? "s" : ""} paid`, res.groc && `${res.groc} grocery`, res.gas && `${res.gas} gas`, res.eat && `${res.eat} eating out`, res.inc && `${res.inc} deposit${res.inc > 1 ? "s" : ""}`, res.inbox && `${res.inbox} to sort`].filter(Boolean);
   commit(parts.length ? "From Chime: " + parts.join(", ") : "");
 }
 window.__notifs = () => { processNotifs(); renderNotif(); };
@@ -1997,10 +2090,12 @@ function render() {
   if (a !== $("payAnchor")) $("payAnchor").value = S.payAnchor || "";
   if (a !== $("gBudget")) $("gBudget").value = S.groceryBudget;
   if (a !== $("gasBudget")) $("gasBudget").value = S.gasBudget;
+  if (a !== $("eatBudget")) $("eatBudget").value = S.eatBudget || "";
+  $("learnOn").setAttribute("aria-pressed", !!S.learnDates); $("learnOff").setAttribute("aria-pressed", !S.learnDates);
   $("remindTime").value = S.remindTime;
   if (a !== $("payAmt")) $("payAmt").value = S.payAmt || "";
   $("remindWrap").hidden = !window.Android;
-  renderSummary(); renderLists(); renderBank(); renderNotif(); renderIncome(); renderCompare();
+  renderSummary(); renderLists(); renderBank(); renderNotif(); renderIncome(); renderCompare(); renderMoved();
   if (!a || !a.dataset || !a.dataset.stp) renderGasStations();
 }
 
@@ -2037,6 +2132,9 @@ $("payFreq").addEventListener("change", e => { S.payFreq = e.target.value; payRe
 $("payAnchor").addEventListener("change", e => { S.payAnchor = e.target.value; payReset(); commit(); });
 $("gBudget").addEventListener("input", e => { S.groceryBudget = num(e.target.value); save(); renderSummary(); });
 $("gasBudget").addEventListener("input", e => { S.gasBudget = num(e.target.value); save(); renderSummary(); });
+$("eatBudget").addEventListener("input", e => { S.eatBudget = num(e.target.value); save(); renderSummary(); });
+$("learnOn").addEventListener("click", () => { S.learnDates = true; commit("Dates will follow your real paydays and payments"); });
+$("learnOff").addEventListener("click", () => { S.learnDates = false; commit("Dates stay as you set them"); });
 $("remindTime").addEventListener("change", e => { S.remindTime = e.target.value || "09:00"; commit("Reminders updated"); });
 $("testNotif").addEventListener("click", () => {
   try { window.Android.test(); toast("Test sent"); } catch (e) { toast("Reminders work in the Android app"); }
@@ -2066,7 +2164,7 @@ document.addEventListener("input", e => {
 document.addEventListener("change", e => { if (e.target.dataset && e.target.dataset.cur) renderLists(); });
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-pay],[data-edit],[data-delg],[data-delgas],[data-delp],[data-nowp],[data-ib],[data-sync]");
+  const t = e.target.closest("[data-pay],[data-edit],[data-delg],[data-delgas],[data-deleat],[data-delp],[data-nowp],[data-ib],[data-sync]");
   if (!t) return;
   if (t.dataset.pay) {
     const [id, ks] = t.dataset.pay.split("|"), k = +ks, b = S.bills.find(x => x.id === id);
@@ -2081,6 +2179,7 @@ document.addEventListener("click", e => {
     S.groceries = S.groceries.filter(x => x.id !== t.dataset.delg); commit("Trip removed");
   }
   if (t.dataset.delgas) { S.gas = S.gas.filter(x => x.id !== t.dataset.delgas); commit("Fill-up removed"); }
+  if (t.dataset.deleat) { S.eat = S.eat.filter(x => x.id !== t.dataset.deleat); commit("Meal removed"); }
   if (t.dataset.delp) { S.plans = S.plans.filter(x => x.id !== t.dataset.delp); commit("Removed from plan"); }
   if (t.dataset.nowp) { const p = S.plans.find(x => x.id === t.dataset.nowp); p.mode = "now"; commit(p.name + " counted now"); }
   if (t.dataset.sync !== undefined && t.dataset.sync !== null && t.hasAttribute("data-sync")) bankSync(true);
@@ -2092,7 +2191,8 @@ document.addEventListener("click", e => {
     const d = parse(tx.date);
     if (act === "groc") S.groceries.push({ id: uid(), amount: tx.amount, month: monthKey(d), date: tx.date, store: tx.desc });
     if (act === "gas") S.gas.push({ id: uid(), amount: tx.amount, gallons: 0, month: monthKey(d), date: tx.date, station: tx.desc });
-    commit(act === "skip" ? "Ignored" : act === "groc" ? "Logged as grocery" : "Logged as gas");
+    if (act === "eat") S.eat.push({ id: uid(), amount: tx.amount, month: monthKey(d), date: tx.date, where: tx.desc });
+    commit(act === "skip" ? "Ignored" : act === "groc" ? "Logged as grocery" : act === "eat" ? "Logged as eating out" : "Logged as gas");
   }
 });
 
@@ -2195,6 +2295,11 @@ $("gasForm").addEventListener("submit", e => {
   const st = stById(S.gasStation);
   S.gas.push({ id: uid(), amount: num($("gasAmt").value), gallons: Math.round(parseFloat($("gasGal").value || 0) * 1000) / 1000, month: curMonth, date: iso(today), station: st ? st.name : "" });
   $("gasAmt").value = ""; $("gasGal").value = ""; gasGalManual = false; commit("Fill-up logged");
+});
+$("eatForm").addEventListener("submit", e => {
+  e.preventDefault();
+  S.eat.push({ id: uid(), amount: num($("eatAmt").value), month: curMonth, date: iso(today), where: $("eatWhere").value.trim().slice(0, 40) });
+  e.target.reset(); commit("Meal logged");
 });
 $("gasAmt").addEventListener("input", autoGallons);
 $("gasGal").addEventListener("input", e => { gasGalManual = e.target.value !== ""; if (!gasGalManual) autoGallons(); });
@@ -2796,7 +2901,7 @@ function payPeriods(n) {
   let d = upcomingPay(); if (!d) return out;
   const pays = [d];
   for (let i = 1; i <= 400 && pays.length < n + 1; i++) { const x = addDays(d, i); if (isPayday(x)) pays.push(x); }
-  const daily = (S.groceryBudget + S.gasBudget) * 12 / 365;
+  const daily = (S.groceryBudget + S.gasBudget + (S.eatBudget || 0)) * 12 / 365;
   for (let i = 0; i < pays.length - 1; i++) {
     const from = pays[i], to = addDays(pays[i + 1], -1), days = Math.round((pays[i + 1] - from) / DAY);
     let bills = 0;
@@ -3084,7 +3189,7 @@ function renderCal() {
 /* ---------- spending charts ---------- */
 function renderTrends() {
   const months = [5, 4, 3, 2, 1, 0].map(n => prevMonth(curMonth, n));
-  const cats = [["bills", "Bills", "var(--teal)"], ["groc", "Groceries", "#a78bfa"], ["gas", "Gas", "#fbbf24"]];
+  const cats = [["bills", "Bills", "var(--teal)"], ["groc", "Groceries", "#a78bfa"], ["gas", "Gas", "#fbbf24"], ["eat", "Eating out", "#f472b6"]];
   const rows = months.map(m => ({ m, v: cats.map(([c]) => catTotal(c, m, 0)), inc: catTotal("inc", m, 0) }));
   const max = Math.max(1, ...rows.map(r => Math.max(r.v.reduce((a, b) => a + b, 0), r.inc)));
   const W = 340, H = 170, pad = 22, bw = 30, gap = (W - pad * 2 - bw * 6) / 5, y = v => H - 22 - v / max * (H - 40);
