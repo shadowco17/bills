@@ -1328,8 +1328,8 @@ async function bankSync(manual) {
     if (acct) {
       const bal = parseFloat(acct["available-balance"] ?? acct.balance);
       if (!isNaN(bal)) S.balance = Math.round(bal * 100) / 100;
-      const nb = S.notif && S.notif.bal;
-      if (nb && nb.v < 0 && Date.now() - nb.at < 12 * 3600000 && Math.abs(Math.abs(S.balance) - Math.abs(nb.v)) < 0.01) S.balance = nb.v;   // keep the minus sign from Chime's alert
+      keepMinus();
+      S.bank.balAt = (+acct["balance-date"] || 0) * 1000;   // when the bank link last heard from the bank, not when we asked
       res = processTxns(acct.transactions || []);
       payFromBank(acct.transactions || []);
     }
@@ -1430,6 +1430,7 @@ function renderBank() {
   const opts = (S.bank.accounts || []).map(a => `<option value="${esc(a.id)}" ${a.id === S.bank.accountId ? "selected" : ""}>${esc(a.org ? a.org + " · " : "")}${esc(a.name)}</option>`).join("");
   box.innerHTML = `
     <div class="bankline"><span>${syncing ? "Syncing…" : S.bank.lastSync ? "Last sync " + ago(S.bank.lastSync) : "Not synced yet"}</span><span class="chip ok">Linked</span></div>
+    ${bankAge() ? `<p class="note">${bankAge()}. SimpleFIN usually gets new numbers from your bank about once a day, so Sync now can't always bring in something newer.</p>` : ""}
     ${S.bank.error ? `<p class="note" style="color:var(--bad)">${esc(S.bank.error)}</p>` : ""}
     ${opts ? `<div class="field"><label for="sfAcct">Account to track</label><select id="sfAcct">${opts}</select></div>` : ""}
     ${savingsPicker()}
@@ -1448,9 +1449,11 @@ function savingsPicker() {
       <option value="none" ${cur === "none" ? "selected" : ""}>Don't use. I'll type my savings</option></select></div>
     ${found ? `<p class="note">Savings fills in from ${esc(found.name)} on every sync.</p>` : ""}`;
 }
+/** SimpleFIN only gets new numbers from the bank about once a day, so a sync a minute ago can still bring yesterday's */
+const bankAge = () => S.bank.balAt ? "Bank's numbers are from " + ago(S.bank.balAt) : "";
 function renderHeroBank() {
   $("heroBank").innerHTML = bankLinked()
-    ? `<span>${syncing ? "Syncing…" : "From " + esc(bankShortName()) + (S.bank.lastSync ? " · " + ago(S.bank.lastSync) : "")}</span><button class="btn ghost sm" type="button" data-sync ${syncing ? "disabled" : ""}>Sync now</button>`
+    ? `<span>${syncing ? "Syncing…" : "From " + esc(bankShortName()) + (S.bank.lastSync ? " · synced " + ago(S.bank.lastSync) : "")}${!syncing && S.bank.error ? `<br><span style="color:var(--bad)">${esc(S.bank.error)}</span>` : !syncing && bankAge() ? "<br>" + bankAge() : ""}</span><button class="btn ghost sm" type="button" data-sync ${syncing ? "disabled" : ""}>Sync now</button>`
     : `<span>Typed in by you. Link a bank in Settings to fill this in automatically.</span>`;
 }
 
@@ -2142,18 +2145,20 @@ function renderNotif() {
 }
 document.addEventListener("click", e => { if (e.target.id === "notifBtn") window.Android.openNotifAccess(); });
 
-// The bank feed can drop the minus sign on an overdrawn (SpotMe) balance. If the newest Chime alert
-// (within a day) says the same amount but negative, trust the alert.
+// The bank feed can drop the minus sign on an overdrawn (SpotMe) balance. Once a Chime alert (or the ± button)
+// says this amount is negative, it stays negative until the amount changes, however long that takes.
 function keepMinus() {
-  const n = S.notif || {}, day = 24 * 3600000;
-  let best = n.bal && n.bal.at ? n.bal : null;
+  const n = S.notif || {}, since = S.signAt || 0;   // the ± button beats any older alert
+  let best = n.bal && n.bal.at > since ? n.bal : null;
   (n.recent || []).forEach(r => {
-    if (!r || !r.text || !r.at || (best && best.at >= r.at)) return;
+    if (!r || !r.text || !(r.at > since) || (best && best.at >= r.at)) return;
     const p = parseAlert("", r.text);
     if (p.balance != null) best = { v: p.balance, at: r.at };
   });
-  if (best && best.v < 0 && S.balance > 0 && Date.now() - best.at < day && Math.abs(S.balance + best.v) < 0.01) S.balance = best.v;
+  if (best) S.minus = best.v < 0 ? -best.v : 0;
+  if (S.minus && S.balance > 0 && Math.abs(S.balance - S.minus) < 0.01) S.balance = -S.minus;
 }
+function signByHand() { S.signAt = Date.now(); S.minus = S.balance < 0 ? -S.balance : 0; }
 function render() {
   keepMinus();
   const a = document.activeElement;
@@ -2185,7 +2190,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") document.que
 $("openSettings").addEventListener("click", () => { render(); openSheet("settingsSheet"); });
 
 /* ---------- events ---------- */
-function setBalance(v) { S.balance = num(v); save(); renderSummary(); markSign(); }
+function setBalance(v) { S.balance = num(v); signByHand(); save(); renderSummary(); markSign(); }
 $("balance").addEventListener("input", e => setBalance(e.target.value));
 $("heroBal").addEventListener("input", e => setBalance(e.target.value));
 // Android's number keypad has no minus key, so ± flips the sign of the balance
@@ -2193,6 +2198,7 @@ document.addEventListener("click", e => {
   if (!e.target.closest("[data-sign]")) return;
   const inp = e.target.closest(".sign-wrap").querySelector("input");
   S.balance = num(-num(inp.value)) || 0;
+  signByHand();
   $("balance").value = $("heroBal").value = S.balance;
   save(); renderSummary(); markSign();
 });
