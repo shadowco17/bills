@@ -966,7 +966,7 @@ if (!S) {
   try { old = JSON.parse(localStorage.getItem("billtrack.v2")); } catch (e) {}
   S = old && !old.sample ? migrateV2(old) : sampleState();
 }
-S.gas ||= []; S.eat ||= []; S.inbox ||= []; S.gasBudget ??= 0; S.eatBudget ??= 0; S.learnDates ??= true; S.moved ||= []; S.remindTime ||= "09:00";
+S.gas ||= []; S.eat ||= []; S.inbox ||= []; S.pend ||= []; S.gasBudget ??= 0; S.eatBudget ??= 0; S.learnDates ??= true; S.moved ||= []; S.remindTime ||= "09:00";
 S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= [];
 S.snap ||= { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }; S.snap.log ||= []; S.prices ||= {}; S.calc.useSnap ??= true;
 const snapOn = () => !!(S.snap && S.snap.on);
@@ -1276,6 +1276,68 @@ function matchBill(low, a, date) {
   return best;
 }
 const cleanDesc = d => d.replace(/[#*]\S*/g, " ").replace(/\b(pos|debit|purchase|card|recurring|ach|web|id)\b/gi, " ").replace(/\b\d{3,}\b/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "Bank charge";
+/* Chime alerts count right away and wait here until the bank shows them.
+   S.pend: { a: signed amount, at, name, cat, ref: id of the entry it logged, done: the bank's copy came in } */
+const PEND_DAYS = 7;
+function claimPend(amt, low, date) {
+  const near = x => { const d = new Date(x.at); d.setHours(0, 0, 0, 0); const g = Math.round((date - d) / DAY); return g >= -1 && g <= PEND_DAYS; };
+  const open = S.pend.filter(x => !x.done && near(x)).sort((a, b) => a.at - b.at);
+  let x = open.find(x => Math.abs(x.a - amt) < 0.01);
+  // a tip or a gas pump hold: same place, but the final amount is different
+  if (!x && amt < 0) x = open.find(x => {
+    const w = (x.name || "").toLowerCase().split(/[^a-z0-9]+/).find(w => w.length >= 4 && !/^(chime|purchase|with|your)$/.test(w));
+    return w && low.includes(w) && (x.cat === "gas" || (x.cat === "eat" && amt <= x.a && amt >= x.a * 1.5));
+  });
+  if (x) x.done = true;
+  return x || null;
+}
+const pendEntry = ref => { for (const l of [S.gas, S.eat, S.groceries, S.income]) { const e = l.find(x => x.id === ref); if (e) return e; } return null; };
+function dropLogged(ref) { if (ref) ["gas", "eat", "groceries", "inbox"].forEach(k => S[k] = S[k].filter(x => x.id !== ref)); }
+/** Alerts the bank hasn't caught up to */
+function pendWaiting() {
+  if (!bankLinked()) return [];
+  const from = S.bank.asOf || 0;
+  return S.pend.filter(x => !x.done && Date.now() - x.at < PEND_DAYS * DAY && (S.bank.noAvail || x.at > from));
+}
+/** The bank's number, plus whatever Chime's alerts say happened after it */
+function balanceFromBank(acct) {
+  const avail = acct["available-balance"], raw = r2(parseFloat(avail ?? acct.balance)), at = (+acct["balance-date"] || 0) * 1000, B = S.bank;
+  if (isNaN(raw)) return;
+  // same number as last time: the bank hasn't moved, so alerts since then still count
+  if (B.raw == null || Math.abs(B.raw - raw) >= 0.01 || !B.asOf) B.asOf = at || Date.now();
+  B.raw = raw; B.balAt = at; B.noAvail = avail == null;
+  const said = readMinus();
+  if (!(said && said.v > 0) && raw > 0 && S.balance < 0 && Math.abs(raw + S.balance) < 0.01) { S.minus = raw; S.minusAt = Date.now(); }
+  const nb = S.notif.bal, live = nb && nb.at > B.asOf && Date.now() - nb.at < PEND_DAYS * DAY;   // Chime's own number is newer
+  const base = live ? nb.v : S.minus && Math.abs(raw - S.minus) < 0.01 ? -raw : raw;
+  const add = live ? S.pend.filter(x => x.at > nb.at) : pendWaiting();
+  S.balance = r2(base + add.reduce((a, x) => a + x.a, 0));
+}
+/** Bank linked and an alert came in: count it now. Returns what to show next to the alert. */
+function countAlert(p, n, date, res) {
+  const at = n.at || Date.now(), a = r2(p.amount), amt = p.kind === "in" ? a : -a, low = " " + p.all.toLowerCase() + " ", name = p.name.slice(0, 40);
+  // the bank got here first
+  const i = (S.bank.loose || []).findIndex(x => Math.abs(x.a - amt) < 0.01 && dayDiff(x.d, iso(date)) >= -1 && dayDiff(x.d, iso(date)) <= PEND_DAYS);
+  const bill = alertPaysBill(p, date, res);
+  if (i >= 0) { S.bank.loose.splice(i, 1); return bill || fmt(a) + ", already in from the bank"; }
+  if (!p.sure) return bill || "ignored (not clear that money moved)";
+  if (p.kind === "in" && Object.values(S.pay).some(x => x.got && !x.bal && Math.abs(x.amt - a) < 0.01 && Math.abs(parse(x.got) - date) / DAY <= 3)) return "paycheck, already counted";
+  const id = "a" + uid(), e = { id, amount: a, month: monthKey(date), date: iso(date), notif: 1 }, x = { a: amt, at, name, cat: "", ref: id };
+  let what = bill;
+  if (bill) x.ref = "";
+  else if (p.kind === "in") {
+    if (/transfer|refund|reversal|round ?up/i.test(low)) { x.ref = ""; what = "deposit " + fmt(a); }
+    else { S.income.push({ ...e, src: name }); res.inc++; what = "income " + fmt(a); }
+  }
+  else if (GAS_WORDS.some(w => low.includes(w))) { x.cat = "gas"; S.gas.push({ ...e, gallons: 0, station: name }); res.gas++; what = "gas " + fmt(a); }
+  else if (EAT_WORDS.some(w => low.includes(w))) { x.cat = "eat"; S.eat.push({ ...e, where: name }); res.eat = (res.eat || 0) + 1; what = "eating out " + fmt(a); }
+  else if (GROC_WORDS.some(w => low.includes(w))) { x.cat = "groc"; S.groceries.push({ ...e, store: name }); res.groc++; what = "grocery " + fmt(a); }
+  else if (a >= 5) { S.inbox.push({ id, date: iso(date), amount: a, desc: name }); res.inbox++; what = "to sort " + fmt(a); }
+  else { x.ref = ""; what = "spent " + fmt(a); }
+  S.pend = [...S.pend.filter(y => Date.now() - y.at < 14 * DAY), x];
+  if (p.balance == null || !p.balOk) S.balance = r2(S.balance + amt);   // otherwise Chime's own balance was just used
+  return what + ", counted, waiting for bank";
+}
 function processTxns(txns) {
   const seen = new Set(S.bank.seen || []);
   const [ms] = monthBounds(curMonth);
@@ -1287,7 +1349,10 @@ function processTxns(txns) {
     const amt = parseFloat(t.amount);
     const date = new Date(t.posted * 1000); date.setHours(0,0,0,0);
     const desc = [t.payee, t.description, t.memo].filter(Boolean).join(" ");
+    const pd = claimPend(amt, " " + desc.toLowerCase() + " ", date), had = pd && pd.ref && pendEntry(pd.ref);
+    if (!pd && date >= addDays(today, -10)) S.bank.loose = [...(S.bank.loose || []), { a: amt, d: iso(date) }].filter(x => x.d >= iso(addDays(today, -10))).slice(-80);
     if (amt > 0) {
+      if (pd && pd.ref) { if (had) had.bank = t.id; return; }
       if (date >= ms && date >= linked && !/transfer|refund|reversal|round ?up/i.test(desc)) { S.income.push({ id: uid(), amount: Math.round(amt * 100) / 100, month: monthKey(date), date: iso(date), src: cleanDesc(desc), bank: t.id }); res.inc++; }
       return;
     }
@@ -1295,7 +1360,13 @@ function processTxns(txns) {
     const a = Math.round(-amt * 100) / 100;
     const low = " " + desc.toLowerCase() + " ";
     const hit = settleBill(low, a, date);
+    if (hit && pd) dropLogged(pd.ref);   // the bank's name shows it was a bill
     if (hit) { if (!hit.already) res.paid++; else if (hit.confirmed) res.conf = (res.conf || 0) + 1; return; }
+    if (pd && pd.ref) {   // already logged from the alert
+      if (had) { had.bank = t.id; had.amount = a; return; }
+      if (!S.inbox.some(x => x.id === pd.ref)) return;   // they sorted or removed it
+      dropLogged(pd.ref);   // still unsorted: log it again under the bank's clearer name
+    }
     if (date < ms || date < linked) return;   // only log spending from this month, after linking
     const name = cleanDesc(desc);
     if (GAS_WORDS.some(w => low.includes(w))) { S.gas.push({ id: uid(), amount: a, gallons: 0, month: monthKey(date), date: iso(date), station: name, bank: t.id }); res.gas++; return; }
@@ -1326,11 +1397,8 @@ async function bankSync(manual) {
     if (sav && !isNaN(sav.bal)) S.savings = Math.max(0, Math.round(sav.bal * 100) / 100);
     let res = { paid: 0, groc: 0, gas: 0, inbox: 0, inc: 0 };
     if (acct) {
-      const bal = parseFloat(acct["available-balance"] ?? acct.balance);
-      if (!isNaN(bal)) S.balance = Math.round(bal * 100) / 100;
-      keepMinus();
-      S.bank.balAt = (+acct["balance-date"] || 0) * 1000;   // when the bank link last heard from the bank, not when we asked
       res = processTxns(acct.transactions || []);
+      balanceFromBank(acct);
       payFromBank(acct.transactions || []);
     }
     coverAfterSync(!!(sav && !isNaN(sav.bal)), !!acct);
@@ -1812,6 +1880,7 @@ $("payCard").addEventListener("click", e => {
   else if (d.payin) { x.bal = true; x.ok = true; commit("Got it"); }
   else if (d.payundo) {
     if (x.amt && x.by !== "hand") { S.payNot = [...S.payNot, { amt: x.amt, date: x.got }].slice(-20); if (x.src && x.src === S.payer) S.payer = ""; }
+    if (x.by === "alert" && !x.bal && x.amt && bankLinked()) { S.pend.push({ a: x.amt, at: x.at || Date.now(), name: "", cat: "", ref: "" }); S.balance = r2(S.balance + x.amt); }   // not pay, but still money in
     delete S.pay[k]; commit("OK, still waiting on your paycheck");
   }
 });
@@ -1914,6 +1983,7 @@ function parseAlert(title, text) {
   const out = { all };
   const bal = all.match(/balance[^$\d]{0,30}?([-−–]|\()?\s?\$\s?([-−–])?\s?([\d,]+\.\d{2})/i);
   if (bal) out.balance = parseFloat(bal[3].replace(/,/g, "")) * (bal[1] || bal[2] ? -1 : 1);
+  out.balOk = !!bal && !/savings|credit builder|secured|spot ?me balance/i.test(low);   // checking only
   if (/declin|fail|reverse|pending refund|security|verify|code is|log ?in/i.test(low)) { out.skip = "not a purchase"; return out; }
   if (/you have \$\s?[\d,.]+ available|get paid on your schedule/i.test(low)) { out.skip = "ignored (MyPay offer)"; return out; }
   out.spot = /spot ?me/i.test(low);
@@ -1926,6 +1996,7 @@ function parseAlert(title, text) {
   const posted = PAY_POSTED.test(low);   // "Your money made it: $1,265.29 posted to your Chime account"
   const spend = !payIn && /(spent|purchase|charged|withdr|debit|you sent|you paid|payment (of|to)|transaction|card was used|at an? atm)/i.test(low);
   out.kind = payIn || ((inc || posted) && !spend) ? "in" : "out";
+  out.sure = (spend || payIn || inc || posted) && !/upcoming|scheduled|will be|\blimit\b|\boffer|\bup to \$|\bearn\b|eligible|credit builder|secured card/i.test(low);
   const who = all.match(/\b(?:at|to|from)\s+([A-Za-z0-9*'&][^.!,]{1,40}?)(?=\s+(?:on|with|using|for|was|has|is)\b|[.!,]|$)/i);
   out.name = who && !(out.kind === "in" && /^your\b/i.test(who[1])) ? who[1].trim() : (out.kind === "in" ? "Chime deposit" : "Chime purchase");
   return out;
@@ -2103,14 +2174,22 @@ function processNotifs() {
     let result = p.skip || "";
     const check = !p.skip && p.kind === "in" && paycheckIn({ amt: p.amount, text: p.all, name: p.name === "Chime deposit" ? "" : p.name, date, by: "alert", bal: !bankLinked() && p.balance != null, logged: !bankLinked() });
     if (p.balance != null && !bankLinked()) { S.balance = p.balance; result = result || "balance"; }
-    if (p.balance != null) {
-      S.notif.bal = { v: p.balance, at: n.at || Date.now() };
+    if (check) Object.values(S.pay).forEach(x => { if (x.by === "alert" && !x.at && Math.abs(x.amt - p.amount) < 0.01) x.at = n.at || Date.now(); });
+    if (p.balance != null && p.balOk) {
+      const at = n.at || Date.now(), newest = !(S.notif.bal && S.notif.bal.at > at);
+      if (newest) S.notif.bal = { v: p.balance, at };
+      if (bankLinked() && newest && at > (S.bank.asOf || S.bank.balAt || 0)) {   // Chime's own number, newer than the bank link's
+        S.balance = p.balance;
+        coverAfterSync(false, true); planUseAfterSync(false, true);
+        payPending().forEach(x => { if (at > (x.at || parse(x.got).getTime() + DAY)) x.bal = true; });   // it has the paycheck in it
+      }
       // bank feed can drop the minus sign on an overdrawn (SpotMe) balance: same amount, opposite sign -> trust Chime's alert
       if (bankLinked() && p.balance < 0 && Math.abs(Math.abs(S.balance) - Math.abs(p.balance)) < 0.01) S.balance = p.balance;
     }
     // Chime can send two alerts for one purchase (the purchase, and SpotMe covering it)
-    const twin = !p.skip && p.kind === "out" && (S.notif.last || []).some(x => x.a === p.amount && x.spot !== p.spot && Math.abs(x.at - n.at) < 30 * 60000);
-    if (!p.skip && p.kind === "out") S.notif.last = [...(S.notif.last || []), { a: p.amount, spot: p.spot, at: n.at }].slice(-10);
+    const real = !p.skip && p.kind === "out" && (p.sure || p.spot && /cover|taken care/i.test(p.all) || !bankLinked());
+    const twin = real && (S.notif.last || []).some(x => x.a === p.amount && x.spot !== p.spot && Math.abs(x.at - n.at) < 30 * 60000);
+    if (real) S.notif.last = [...(S.notif.last || []), { a: p.amount, spot: p.spot, at: n.at }].slice(-10);
     if (twin) result = "same purchase as another alert";
     else if (!p.skip && !bankLinked()) {
       const a = Math.round(p.amount * 100) / 100, low = " " + p.all.toLowerCase() + " ", name = p.name.slice(0, 40);
@@ -2123,7 +2202,7 @@ function processNotifs() {
         else if (GROC_WORDS.some(w => low.includes(w))) { S.groceries.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), store: name }); res.groc++; result = "grocery " + fmt(a); }
         else { S.inbox.push({ id: "n" + uid(), date: iso(date), amount: a, desc: name }); res.inbox++; result = "to sort " + fmt(a); }
       }
-    } else if (!p.skip && bankLinked()) result = check ? "paycheck " + fmt(p.amount) : alertPaysBill(p, date, res) || (p.kind === "in" ? "deposit " + fmt(p.amount) + " (bank link adds it)" : "skipped (bank link handles it)");
+    } else if (!p.skip && bankLinked()) result = check ? "paycheck " + fmt(p.amount) : countAlert(p, n, date, res);
     S.notif.recent.unshift({ at: n.at, text: p.all.slice(0, 140), result: result || "ignored" });
   });
   S.notif.recent = S.notif.recent.slice(0, 10);
@@ -2138,7 +2217,7 @@ function renderNotif() {
   $("notifBox").innerHTML = `
     <div class="split"><span>Status</span><span class="num ${on ? "pos" : ""}">${on ? "On" : "Off"}</span></div>
     <button class="btn ${on ? "ghost" : ""}" type="button" id="notifBtn">${on ? "Notification access settings" : "Turn on"}</button>
-    <p class="note">Reads Chime's alerts on this phone (nothing is sent anywhere) and logs purchases, bill payments and deposits. In the Chime app, turn on alerts for every transaction. ${bankLinked() ? "Your bank link is on, so alerts mark bills paid right away, and your balance and spending come from the bank." : ""}</p>
+    <p class="note">Reads Chime's alerts on this phone (nothing is sent anywhere) and logs purchases, bill payments and deposits. In the Chime app, turn on alerts for every transaction. ${bankLinked() ? "Your bank link is on, so alerts change your balance, bills and budgets right away, then the bank confirms each one without counting it twice. If the bank never shows one, it stops counting against your balance after 7 days." : ""}</p>
     ${window.Android.setBillAlerts ? `<div class="upd-row"><span>Update bill amounts from other apps and texts</span><button class="check" id="billAlertBtn" type="button" aria-pressed="${!!S.billAlerts}" aria-label="Update bill amounts from other apps and texts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
     <p class="note">When this is on, Shadow Coin checks notifications from your other apps, and texts from company numbers, for new bills like "The amount of $85.00 is due on 12/31". It keeps only the ones that look like a bill, on this phone, and nothing is sent anywhere.</p>` : ""}
     ${S.notif.recent.length ? `<div class="list">${S.notif.recent.map(r => `<div class="item"><span></span><div><div class="meta">${esc(r.text)}</div><div class="name" style="font-weight:500;font-size:13px">${esc(r.result)}</div></div></div>`).join("")}</div>` : `<p class="note">No alerts read yet.</p>`}`;
@@ -2147,15 +2226,19 @@ document.addEventListener("click", e => { if (e.target.id === "notifBtn") window
 
 // The bank feed can drop the minus sign on an overdrawn (SpotMe) balance. Once a Chime alert (or the ± button)
 // says this amount is negative, it stays negative until the amount changes, however long that takes.
-function keepMinus() {
-  const n = S.notif || {}, since = S.signAt || 0;   // the ± button beats any older alert
+function readMinus() {
+  const n = S.notif || {}, since = Math.max(S.signAt || 0, S.minusAt || 0);   // the ± button beats any older alert
   let best = n.bal && n.bal.at > since ? n.bal : null;
   (n.recent || []).forEach(r => {
     if (!r || !r.text || !(r.at > since) || (best && best.at >= r.at)) return;
     const p = parseAlert("", r.text);
-    if (p.balance != null) best = { v: p.balance, at: r.at };
+    if (p.balance != null && p.balOk) best = { v: p.balance, at: r.at };
   });
-  if (best) S.minus = best.v < 0 ? -best.v : 0;
+  if (best) { S.minus = best.v < 0 ? -best.v : 0; S.minusAt = best.at; }
+  return best;
+}
+function keepMinus() {
+  readMinus();
   if (S.minus && S.balance > 0 && Math.abs(S.balance - S.minus) < 0.01) S.balance = -S.minus;
 }
 function signByHand() { S.signAt = Date.now(); S.minus = S.balance < 0 ? -S.balance : 0; }
@@ -2759,7 +2842,7 @@ $("bankBox").addEventListener("click", async e => {
   if (t.id === "sfSync") bankSync(true);
   if (t.id === "sfOpenBridge") { try { window.Android.openUrl("https://bridge.simplefin.org/"); } catch (err) { window.open("https://bridge.simplefin.org/", "_blank"); } return; }
   if (t.id === "sfUnlink") {
-    if (t.dataset.armed) { S.bank = null; commit("Bank unlinked"); return; }
+    if (t.dataset.armed) { S.bank = null; S.pend = []; commit("Bank unlinked"); return; }
     t.dataset.armed = "1"; t.textContent = "Tap again to unlink";
     setTimeout(() => { if (t.isConnected) { delete t.dataset.armed; t.textContent = "Unlink"; } }, 3000);
   }
@@ -3317,6 +3400,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Chime alerts count right away", "With your bank linked, purchases and deposits from Chime alerts change your balance and budgets as soon as they come in. When the bank catches up, it confirms them without counting them twice."],
   ["Budgets start over each payday", "Your grocery, gas and eating out budgets are now split by paycheck. Each payday you get a fresh share, so a $400 monthly budget is about $184 every 2 weeks."],
   ["Pay savings back at your speed", "What you owe your savings is split evenly across your paychecks. Pick Slow, Medium or Fast on the Overview. It never takes more than a paycheck can spare."],
   ["Planned buys are protected", "Money you've set aside for a planned buy stays set aside. If it's already in your savings, it isn't counted twice, and your \"use savings\" offer leaves it alone. If you're still short, Shadow Coin asks first before touching it, and that plan starts over from $0. You can undo it until payday."],
@@ -3763,6 +3847,8 @@ const _renderSummary = renderSummary;
 renderSummary = function () {
   _renderSummary();
   const M = money();
+  const pw = pendWaiting();
+  if (pw.length) { const t = r2(pw.reduce((a, x) => a + x.a, 0)); $("math").firstElementChild.insertAdjacentHTML("afterend", `<div class="sub"><span>includes ${pw.length} Chime alert${pw.length > 1 ? "s" : ""}, waiting for bank</span><span class="num" style="color:var(--muted)">${t < 0 ? "−" : "+"}${fmt(Math.abs(t))}</span></div>`); }
   if (M.payIn) $("math").insertAdjacentHTML("beforeend", `<div><span>Paycheck (not in your balance yet)</span><span class="num">+${fmt(M.payIn)}</span></div>`);
   if (M.fromSav) $("math").insertAdjacentHTML("beforeend", `<div><span>From savings (waiting on transfer)</span><span class="num">+${fmt(M.fromSav)}</span></div>`);
   if (M.fromPlan) $("math").insertAdjacentHTML("beforeend", `<div><span>From planned buy money (waiting on transfer)</span><span class="num">+${fmt(M.fromPlan)}</span></div>`);
@@ -3773,7 +3859,7 @@ renderSummary = function () {
 /** Fills in anything missing (fresh start, restore, older data) so no screen breaks. */
 function ensureState() {
   S.snap ||= { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }; S.snap.log ||= [];
-  S.prices ||= {}; S.deals ||= {}; S.list ||= []; S.notif ||= { recent: [] };
+  S.pend ||= []; S.prices ||= {}; S.deals ||= {}; S.list ||= []; S.notif ||= { recent: [] };
   S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= []; S.calc.coupons ||= [];
   S.kroger ||= { id: "", secret: "", zip: "", loc: "", locName: "", token: "", exp: 0 };
   S.pay ||= {}; S.payNot ||= []; S.paySince ||= iso(today); S.payer ||= "";
