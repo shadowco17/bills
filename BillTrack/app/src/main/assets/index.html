@@ -307,6 +307,7 @@ form.add > * { min-width: 0; }
       <div class="field"><label for="heroBal">Current balance</label><div class="sign-wrap"><button class="sign-btn" type="button" data-sign aria-label="Switch balance between positive and negative">±</button><input id="heroBal" class="money-in" type="number" inputmode="decimal" step="0.01"></div></div>
       <div class="bankline" id="heroBank"></div>
     </div>
+    <button class="linkish" type="button" id="mathBtn" aria-controls="math" style="display:block;padding:8px 0 0"></button>
     <div class="math" id="math"></div>
   </div>
 
@@ -431,6 +432,7 @@ form.add > * { min-width: 0; }
       <div class="list" id="gList"></div>
     </div>
 
+    <div class="fold" id="gasSec">
     <h2>Gas</h2>
     <div class="card">
       <div class="field"><label for="gasBudget" id="gasBudgetLbl">Gas budget</label><input id="gasBudget" type="number" inputmode="decimal" step="0.01" min="0"><div class="seg" id="gasBudgetMode" role="group" aria-label="Gas budget is for"><button type="button" data-bmode="gasBudget|pay">Each paycheck</button><button type="button" data-bmode="gasBudget|month">Whole month</button></div><span class="note" id="gasBudgetPer"></span></div>
@@ -448,6 +450,9 @@ form.add > * { min-width: 0; }
       <div class="list" id="gasList"></div>
     </div>
 
+    </div>
+    <button class="btn ghost" type="button" id="gasAdd" data-catopen="gas" hidden>+ Add a gas budget</button>
+    <div class="fold" id="eatSec">
     <h2>Eating out</h2>
     <div class="card">
       <div class="field"><label for="eatBudget" id="eatBudgetLbl">Eating out budget</label><input id="eatBudget" type="number" inputmode="decimal" step="0.01" min="0"><div class="seg" id="eatBudgetMode" role="group" aria-label="Eating out budget is for"><button type="button" data-bmode="eatBudget|pay">Each paycheck</button><button type="button" data-bmode="eatBudget|month">Whole month</button></div><span class="note" id="eatBudgetPer"></span></div>
@@ -461,6 +466,8 @@ form.add > * { min-width: 0; }
       <div class="list" id="eatList"></div>
     </div>
 
+    </div>
+    <button class="btn ghost" type="button" id="eatAdd" data-catopen="eat" hidden>+ Add an eating out budget</button>
     <h2>Income this month</h2>
     <div class="card">
       <div class="split"><span>Received so far</span><span class="num pos" id="incTotal">$0.00</span></div>
@@ -516,28 +523,6 @@ form.add > * { min-width: 0; }
       </div>
       <p class="note">Savings don't count toward your balance. If you'd end up short before payday, Shadow Coin offers to cover it from savings and plans how to pay it back.</p>
     </div>
-    <div class="group" id="snapGroup">
-      <h2>Food stamps (SNAP / EBT)</h2>
-      <div class="upd-row"><span>I use SNAP / EBT</span><button class="check" id="snapOn" type="button" aria-pressed="false" aria-label="I use SNAP"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
-      <div id="snapSet" hidden style="display:grid;gap:10px">
-        <div class="grid2">
-          <div class="field"><label for="snapMonthly">Monthly benefit (optional)</label><input id="snapMonthly" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 291"></div>
-          <div class="field"><label for="snapDay">Arrives on day</label><input id="snapDay" type="number" inputmode="numeric" min="1" max="28" placeholder="e.g. 5"></div>
-        </div>
-        <p class="note">With a monthly amount and day, Shadow Coin adds your benefits on that day each month. Food paid with SNAP isn't taxed, like at the register, and your grocery budget only counts against your leftover for the part SNAP can't cover.</p>
-      </div>
-      <p class="note" id="snapOffNote">Turn this on to track your EBT balance and use it in the shopping calculator. When it's off, all SNAP options are hidden.</p>
-    </div>
-    <div class="group" id="krogerGroup">
-      <h2>Live prices &amp; sales (Kroger stores)</h2>
-      <p class="note">Works for Kroger, Ralphs, Fred Meyer, King Soopers, Fry's, Smith's, Dillons, Harris Teeter, QFC, Mariano's, Pick 'n Save, Food 4 Less and other Kroger stores. Make a free account at developer.kroger.com, register an app, and paste its Client ID and Client Secret here. They stay on this phone.</p>
-      <button class="btn ghost sm" id="kgOpen" type="button" style="justify-self:start">Open developer.kroger.com</button>
-      <div class="field"><label for="kgId">Client ID</label><input id="kgId" autocomplete="off" spellcheck="false"></div>
-      <div class="field"><label for="kgSecret">Client Secret</label><input id="kgSecret" type="password" autocomplete="off" spellcheck="false"></div>
-      <div class="row"><input id="kgZip" inputmode="numeric" maxlength="5" placeholder="ZIP code" aria-label="ZIP code" style="flex:1"><button class="btn ghost" id="kgFind" type="button">Find my store</button></div>
-      <div class="field" id="kgLocF" hidden><label for="kgLoc">Your store</label><select id="kgLoc"></select></div>
-      <p class="note" id="kgNote"></p>
-    </div>
     <div class="group" id="remindWrap">
       <h2>Reminders</h2>
       <div class="field"><label for="remindTime">Remind me at</label><input id="remindTime" type="time"></div>
@@ -574,6 +559,31 @@ form.add > * { min-width: 0; }
       <h2>Security</h2>
       <div class="upd-row"><span>Lock with fingerprint or PIN</span><button class="check" id="lockBtn" type="button" aria-pressed="false" aria-label="Lock Shadow Coin with fingerprint or PIN"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
       <p class="note" id="lockNote">Asks for your fingerprint, face or phone PIN when you open Shadow Coin, or come back after 30 seconds away.</p>
+    </div>
+    <div class="group" id="extrasGroup">
+      <h2>Extras</h2>
+      <div id="snapGroup" style="display:grid;gap:10px">
+      <h3 style="font-size:14px">Food stamps (SNAP / EBT)</h3>
+      <div class="upd-row"><span>I use SNAP / EBT</span><button class="check" id="snapOn" type="button" aria-pressed="false" aria-label="I use SNAP"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+      <div id="snapSet" hidden style="display:grid;gap:10px">
+        <div class="grid2">
+          <div class="field"><label for="snapMonthly">Monthly benefit (optional)</label><input id="snapMonthly" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 291"></div>
+          <div class="field"><label for="snapDay">Arrives on day</label><input id="snapDay" type="number" inputmode="numeric" min="1" max="28" placeholder="e.g. 5"></div>
+        </div>
+        <p class="note">With a monthly amount and day, Shadow Coin adds your benefits on that day each month. Food paid with SNAP isn't taxed, like at the register, and your grocery budget only counts against your leftover for the part SNAP can't cover.</p>
+      </div>
+      <p class="note" id="snapOffNote">Turn this on to track your EBT balance and use it in the shopping calculator. When it's off, all SNAP options are hidden.</p>
+      </div>
+      <div id="krogerGroup" style="display:grid;gap:10px;padding-top:14px;border-top:1px solid var(--line)">
+      <h3 style="font-size:14px">Live prices &amp; sales (Kroger stores)</h3>
+      <p class="note">Works for Kroger, Ralphs, Fred Meyer, King Soopers, Fry's, Smith's, Dillons, Harris Teeter, QFC, Mariano's, Pick 'n Save, Food 4 Less and other Kroger stores. Make a free account at developer.kroger.com, register an app, and paste its Client ID and Client Secret here. They stay on this phone.</p>
+      <button class="btn ghost sm" id="kgOpen" type="button" style="justify-self:start">Open developer.kroger.com</button>
+      <div class="field"><label for="kgId">Client ID</label><input id="kgId" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="kgSecret">Client Secret</label><input id="kgSecret" type="password" autocomplete="off" spellcheck="false"></div>
+      <div class="row"><input id="kgZip" inputmode="numeric" maxlength="5" placeholder="ZIP code" aria-label="ZIP code" style="flex:1"><button class="btn ghost" id="kgFind" type="button">Find my store</button></div>
+      <div class="field" id="kgLocF" hidden><label for="kgLoc">Your store</label><select id="kgLoc"></select></div>
+      <p class="note" id="kgNote"></p>
+    </div>
     </div>
     <div class="group" id="backupGroup">
       <h2>Backup</h2>
@@ -1459,6 +1469,7 @@ const checkSvg = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" str
 const penSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
+const catOpen = new Set();   // spending categories opened by hand this session
 const curOpen = new Set();   // bills whose "this month's amount" box is showing
 function billRow(it, editable) {
   const b = it.b, d = it.due, days = Math.round((d - today)/DAY);
@@ -1559,6 +1570,7 @@ function renderSummary() {
   $("heroLbl").textContent = PS.waiting ? "Left over until your paycheck lands" : np ? `Left over until ${short(np)} payday` : "Left over";
 
   const M = money();
+  $("math").hidden = !S.showMath; $("mathBtn").textContent = S.showMath ? "Hide the math" : "See the math"; $("mathBtn").setAttribute("aria-expanded", !!S.showMath);
   $("leftover").textContent = fmt(M.left);
   $("leftover").className = "big " + (M.left >= 0 ? "pos" : "neg");
   $("math").innerHTML = `
@@ -1582,6 +1594,8 @@ function renderSummary() {
   $("gasMini").innerHTML = $("gasFull").innerHTML = meterHtml(M.gasSpent, M.gasBudget);
   $("eatMini").innerHTML = $("eatFull").innerHTML = meterHtml(M.eatSpent, M.eatBudget);
   $("budHead").textContent = M.span ? "This paycheck" : "This month";
+  const gasUsed = S.gasBudget > 0 || S.gas.length > 0 || catOpen.has("gas"), eatUsed = S.eatBudget > 0 || S.eat.length > 0 || catOpen.has("eat");   // a category nobody uses is one line
+  $("gasSec").hidden = !gasUsed; $("gasAdd").hidden = gasUsed; $("eatSec").hidden = !eatUsed; $("eatAdd").hidden = eatUsed;
   $("budG").hidden = !S.groceryBudget; $("budGas").hidden = !S.gasBudget; $("budEat").hidden = !S.eatBudget;
   $("budNone").hidden = !!(S.groceryBudget || S.gasBudget || S.eatBudget);
   $("trendWrap").hidden = !S.showTrends; $("trendBtn").textContent = S.showTrends ? "Hide trends" : "Compare months and see trends";
@@ -2376,7 +2390,7 @@ window.__quick = kind => {
   document.querySelectorAll(".sheet").forEach(s => s.hidden = true);
   document.body.style.overflow = "";
   $("tab-spend").click();
-  if (kind === "gas") showForm("gasForm");
+  if (kind === "gas") { catOpen.add("gas"); renderSummary(); showForm("gasForm"); }
   const input = $(kind === "gas" ? "gasAmt" : "gAmt");
   setTimeout(() => { input.scrollIntoView({ block: "center" }); input.focus(); }, 150);
 };
@@ -2394,6 +2408,9 @@ document.addEventListener("click", e => {
   if (o) { curOpen.add(o.dataset.curopen); renderLists(); const i = $("cur-" + o.dataset.curopen.replace("|", "-")); if (i) i.focus(); return; }
   const sh = e.target.closest("[data-show]");
   if (sh) { showForm(sh.dataset.show, true); return; }
+  if (e.target.id === "mathBtn") { S.showMath = !S.showMath; save(); renderSummary(); return; }
+  const co = e.target.closest("[data-catopen]");
+  if (co) { catOpen.add(co.dataset.catopen); renderSummary(); const i = $(co.dataset.catopen === "gas" ? "gasBudget" : "eatBudget"); i.scrollIntoView({ block: "center" }); i.focus(); return; }
   if (e.target.id === "trendBtn") { S.showTrends = !S.showTrends; commit(); return; }
   const h = e.target.closest("#settingsSheet .group > h2");
   if (h) setGroup(h.parentElement, h.parentElement.classList.contains("shut"));
@@ -3494,7 +3511,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
-  ["A cleaner look", "Less on each screen: budgets you don't use are hidden, charts and payback dates open when you tap them, Settings folds into sections, and the log forms on Spending open with one tap."],
+  ["A cleaner look", "Less on each screen: tap See the math under your leftover for the full breakdown. Budgets you don't use are hidden, charts and payback dates open when you tap them, and Settings folds into sections, with SNAP and Kroger prices under Extras."],
   ["Budget by paycheck or by month", "Each budget on the Spending tab has a switch. Each paycheck: type $200 and you get $200 every payday. Whole month: Shadow Coin splits the amount across your paychecks."],
   ["Chime alerts count right away", "With your bank linked, purchases and deposits from Chime alerts change your balance and budgets as soon as they come in. When the bank catches up, it confirms them without counting them twice."],
   ["Budgets start over each payday", "Your grocery, gas and eating out budgets are now split by paycheck. Each payday you get a fresh share, so a $400 monthly budget is about $184 every 2 weeks."],
