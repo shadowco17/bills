@@ -1986,6 +1986,8 @@ function parseAlert(title, text) {
   out.balOk = !!bal && !/savings|credit builder|secured|spot ?me balance/i.test(low);   // checking only
   if (/declin|fail|reverse|pending refund|security|verify|code is|log ?in/i.test(low)) { out.skip = "not a purchase"; return out; }
   if (/you have \$\s?[\d,.]+ available|get paid on your schedule/i.test(low)) { out.skip = "ignored (MyPay offer)"; return out; }
+  // any other MyPay notice is an offer too, unless it says money really moved ("$100.00 was added to your account", "repaid")
+  if (/my ?pay\b/i.test(low) && !/repaid|repayment|paid back|deducted|withdr[ae]w|(?:was|been|were) (?:sent|added|deposited|transferred)|you (?:got|received)|posted to your/i.test(low)) { out.skip = "ignored (MyPay offer)"; return out; }
   out.spot = /spot ?me/i.test(low);
   // "$1.99 of your $5.00 purchase at X was taken care of by SpotMe": the purchase is the second amount
   const m = all.match(/of your \$\s?([\d,]+\.\d{2}) (?:purchase|transaction)/i) || all.replace(bal ? bal[0] : "\u0000", " ").match(/\$\s?([\d,]+\.\d{2})/);
@@ -1994,7 +1996,7 @@ function parseAlert(title, text) {
   const inc = /(deposit|received|sent you|paid you|refund|credited|cash ?back|added to your|arrived|transfer from)/i.test(low);
   const payIn = /direct deposit|payroll|paycheck|you got paid/i.test(low);
   const posted = PAY_POSTED.test(low);   // "Your money made it: $1,265.29 posted to your Chime account"
-  const spend = !payIn && /(spent|purchase|charged|withdr|debit|you sent|you paid|payment (of|to)|transaction|card was used|at an? atm)/i.test(low);
+  const spend = !payIn && /(spent|purchase|charged|repaid|deducted|withdr|debit|you sent|you paid|payment (of|to)|transaction|card was used|at an? atm)/i.test(low);
   out.kind = payIn || ((inc || posted) && !spend) ? "in" : "out";
   out.sure = (spend || payIn || inc || posted) && !/upcoming|scheduled|will be|\blimit\b|\boffer|\bup to \$|\bearn\b|eligible|credit builder|secured card/i.test(low);
   const who = all.match(/\b(?:at|to|from)\s+([A-Za-z0-9*'&][^.!,]{1,40}?)(?=\s+(?:on|with|using|for|was|has|is)\b|[.!,]|$)/i);
@@ -2021,6 +2023,17 @@ function recheckSkipped() {
     if (!p.skip) r.result = alertPaysBill(p, date, res) || r.result;
   });
   commit(res.paid ? `${res.paid} bill${res.paid > 1 ? "s" : ""} marked paid from Chime alerts` : "");
+}
+
+// once: take out MyPay offers an older version logged as a charge
+function dropOffers() {
+  if (S.notif.offersOut) return;
+  S.notif.offersOut = true;
+  const bad = S.inbox.filter(t => /^[na]/.test(t.id) && /\bmy ?pay\b/i.test(t.desc) && (/^go to my ?pay/i.test(t.desc)
+    || S.notif.recent.some(r => r.text && Math.abs(r.at - parse(t.date)) < 2 * DAY && /my ?pay/i.test(r.text) && parseAlert("", r.text).skip)));
+  if (!bad.length) return;
+  S.inbox = S.inbox.filter(t => !bad.includes(t));
+  commit("Removed a MyPay offer that wasn't a charge");
 }
 
 // once: a paycheck alert an older version skipped ("Your money made it") still counts
@@ -2187,10 +2200,11 @@ function processNotifs() {
       if (bankLinked() && p.balance < 0 && Math.abs(Math.abs(S.balance) - Math.abs(p.balance)) < 0.01) S.balance = p.balance;
     }
     // Chime can send two alerts for one purchase (the purchase, and SpotMe covering it)
-    const real = !p.skip && p.kind === "out" && (p.sure || p.spot && /cover|taken care/i.test(p.all) || !bankLinked());
+    const real = !p.skip && p.kind === "out" && (p.sure || p.spot && /cover|taken care/i.test(p.all));
     const twin = real && (S.notif.last || []).some(x => x.a === p.amount && x.spot !== p.spot && Math.abs(x.at - n.at) < 30 * 60000);
     if (real) S.notif.last = [...(S.notif.last || []), { a: p.amount, spot: p.spot, at: n.at }].slice(-10);
     if (twin) result = "same purchase as another alert";
+    else if (!p.skip && !p.sure && !check && !bankLinked()) result = "ignored (not clear that money moved)";
     else if (!p.skip && !bankLinked()) {
       const a = Math.round(p.amount * 100) / 100, low = " " + p.all.toLowerCase() + " ", name = p.name.slice(0, 40);
       if (p.kind === "in") { S.income.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), src: name, notif: 1 }); res.inc++; result = (check ? "paycheck " : "income ") + fmt(a); }
@@ -2872,6 +2886,7 @@ setPlanMode("save");
 render();
 syncReminders();
 if (freshMonth) toast("New month started");
+dropOffers();
 processNotifs();
 if (bankLinked() && Date.now() - (S.bank.lastSync || 0) > SYNC_EVERY) bankSync(false);
 </script>
