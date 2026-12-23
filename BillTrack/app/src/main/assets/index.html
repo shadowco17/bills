@@ -1631,6 +1631,7 @@ async function pullStation(id, quiet) {
 
 /* ---------- paydays that come early or late ---------- */
 const PAY_WORD = /direct dep|dir(?:ect)? ?dep|payroll|paycheck|salary|wages|you got paid/i;
+const PAY_POSTED = /money made it|^(?!.*\b(?:charge|fee)\b).*posted to your (?:chime |checking )*account/i;   // Chime's deposit alert, which doesn't say who it's from
 const PAY_NOT = /transfer|refund|reversal|round ?up|zelle|venmo|cash ?app|paypal|cash ?back|interest|spot ?me|sent you|\batm\b|reward|bonus offer/i;
 const PAY_SKIP = new Set(["the","and","inc","llc","corp","company","direct","deposit","dep","dir","payroll","paycheck","salary","wages","ach","credit","ppd","des","indn","from","your","you","got","paid","has","arrived","chime","payment","pmt","for","with","was","in"]);
 const payWords = t => [...new Set(String(t || "").toLowerCase().split(/[^a-z0-9&]+/))].filter(w => w.length >= 3 && /[a-z]/.test(w) && !PAY_SKIP.has(w)).slice(0, 2);
@@ -1644,6 +1645,7 @@ function looksLikePay(amt, text) {
   const usual = S.payAmt || 0;
   if (fromPayer(text)) return !usual || amt >= usual * 0.25;
   if (PAY_WORD.test(text)) return !usual || amt >= usual * 0.4;
+  if (PAY_POSTED.test(text)) return usual ? amt >= usual * 0.4 : amt >= 100;
   return usual > 0 && Math.abs(amt - usual) <= usual * 0.2;
 }
 /** The scheduled payday closest to this date, if it's close enough to belong to it */
@@ -1893,6 +1895,7 @@ function parseAlert(title, text) {
   const bal = all.match(/balance[^$\d]{0,30}?([-−–]|\()?\s?\$\s?([-−–])?\s?([\d,]+\.\d{2})/i);
   if (bal) out.balance = parseFloat(bal[3].replace(/,/g, "")) * (bal[1] || bal[2] ? -1 : 1);
   if (/declin|fail|reverse|pending refund|security|verify|code is|log ?in/i.test(low)) { out.skip = "not a purchase"; return out; }
+  if (/you have \$\s?[\d,.]+ available|get paid on your schedule/i.test(low)) { out.skip = "ignored (MyPay offer)"; return out; }
   out.spot = /spot ?me/i.test(low);
   // "$1.99 of your $5.00 purchase at X was taken care of by SpotMe": the purchase is the second amount
   const m = all.match(/of your \$\s?([\d,]+\.\d{2}) (?:purchase|transaction)/i) || all.replace(bal ? bal[0] : "\u0000", " ").match(/\$\s?([\d,]+\.\d{2})/);
@@ -1900,10 +1903,11 @@ function parseAlert(title, text) {
   out.amount = parseFloat(m[1].replace(/,/g, ""));
   const inc = /(deposit|received|sent you|paid you|refund|credited|cash ?back|added to your|arrived|transfer from)/i.test(low);
   const payIn = /direct deposit|payroll|paycheck|you got paid/i.test(low);
+  const posted = PAY_POSTED.test(low);   // "Your money made it: $1,265.29 posted to your Chime account"
   const spend = !payIn && /(spent|purchase|charged|withdr|debit|you sent|you paid|payment (of|to)|transaction|card was used|at an? atm)/i.test(low);
-  out.kind = payIn || (inc && !spend) ? "in" : "out";
+  out.kind = payIn || ((inc || posted) && !spend) ? "in" : "out";
   const who = all.match(/\b(?:at|to|from)\s+([A-Za-z0-9*'&][^.!,]{1,40}?)(?=\s+(?:on|with|using|for|was|has|is)\b|[.!,]|$)/i);
-  out.name = who ? who[1].trim() : (out.kind === "in" ? "Chime deposit" : "Chime purchase");
+  out.name = who && !(out.kind === "in" && /^your\b/i.test(who[1])) ? who[1].trim() : (out.kind === "in" ? "Chime deposit" : "Chime purchase");
   return out;
 }
 // bank linked: alerts still mark bills paid right away. Balance and spending keep coming from the bank.
@@ -1926,6 +1930,26 @@ function recheckSkipped() {
     if (!p.skip) r.result = alertPaysBill(p, date, res) || r.result;
   });
   commit(res.paid ? `${res.paid} bill${res.paid > 1 ? "s" : ""} marked paid from Chime alerts` : "");
+}
+
+// once: a paycheck alert an older version skipped ("Your money made it") still counts
+function recheckDeposits() {
+  if (S.notif.recheckedIn) return;
+  S.notif.recheckedIn = true;
+  if (!bankLinked()) return;
+  let got = 0;
+  S.notif.recent.forEach(r => {
+    if (!/^skipped/.test(r.result) || !r.at || Date.now() - r.at > 4 * DAY) return;
+    const p = parseAlert("", r.text), date = new Date(r.at); date.setHours(0, 0, 0, 0);
+    if (p.skip || p.kind !== "in") return;
+    // already in the balance if the bank listed it, or the balance rose by about that much since the last balance alert
+    const nb = S.notif.bal, bal = S.income.some(x => x.bank && Math.abs(x.amount - p.amount) < 0.01 && Math.abs(parse(x.date) - date) / DAY <= 4)
+      || !!(nb && nb.at <= r.at && S.balance - nb.v >= p.amount * 0.9);
+    const pay = paycheckIn({ amt: p.amount, text: p.all, name: "", date, by: "alert", bal, logged: false });
+    r.result = pay ? "paycheck " + fmt(p.amount) : "deposit " + fmt(p.amount) + " (bank link adds it)";
+    if (pay) got = p.amount;
+  });
+  commit(got ? "Paycheck found: " + fmt(got) : "");
 }
 
 /* ---------- bill alerts from other apps and texts: "your bill of $355.00 is ready, due 12/31" ---------- */
@@ -2057,7 +2081,7 @@ function processNotifs() {
     const p = parseAlert(n.title || "", n.text || "");
     const date = new Date(n.at || Date.now()); date.setHours(0, 0, 0, 0);
     let result = p.skip || "";
-    const check = !p.skip && p.kind === "in" && paycheckIn({ amt: p.amount, text: p.all, name: p.name, date, by: "alert", bal: !bankLinked() && p.balance != null, logged: !bankLinked() });
+    const check = !p.skip && p.kind === "in" && paycheckIn({ amt: p.amount, text: p.all, name: p.name === "Chime deposit" ? "" : p.name, date, by: "alert", bal: !bankLinked() && p.balance != null, logged: !bankLinked() });
     if (p.balance != null && !bankLinked()) { S.balance = p.balance; result = result || "balance"; }
     if (p.balance != null) {
       S.notif.bal = { v: p.balance, at: n.at || Date.now() };
@@ -2079,7 +2103,7 @@ function processNotifs() {
         else if (GROC_WORDS.some(w => low.includes(w))) { S.groceries.push({ id: uid(), amount: a, month: monthKey(date), date: iso(date), store: name }); res.groc++; result = "grocery " + fmt(a); }
         else { S.inbox.push({ id: "n" + uid(), date: iso(date), amount: a, desc: name }); res.inbox++; result = "to sort " + fmt(a); }
       }
-    } else if (!p.skip && bankLinked()) result = check ? "paycheck " + fmt(p.amount) : alertPaysBill(p, date, res) || "skipped (bank link handles it)";
+    } else if (!p.skip && bankLinked()) result = check ? "paycheck " + fmt(p.amount) : alertPaysBill(p, date, res) || (p.kind === "in" ? "deposit " + fmt(p.amount) + " (bank link adds it)" : "skipped (bank link handles it)");
     S.notif.recent.unshift({ at: n.at, text: p.all.slice(0, 140), result: result || "ignored" });
   });
   S.notif.recent = S.notif.recent.slice(0, 10);
@@ -3754,6 +3778,7 @@ if (snapAutoDeposit()) { save(); setTimeout(() => toast("This month's SNAP benef
 document.addEventListener("visibilitychange", () => { if (!document.hidden && snapAutoDeposit()) { commit("This month's SNAP benefits were added"); } });
 render();
 recheckSkipped();
+recheckDeposits();
 syncReminders();
 if (!S.setupDone && S.sample) { renderSetup(); openSheet("setupSheet"); S.seenVer = appVer(); }
 else { S.setupDone = true; maybeWhatsNew(); }
