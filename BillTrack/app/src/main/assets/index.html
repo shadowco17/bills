@@ -3281,14 +3281,18 @@ function planUseExpire() {
   const c = S.planUse; if (!c || payState().waiting) return;
   if (iso(today) >= c.until) { S.planUse = null; save(); }
 }
+let pbEdit = false;   // fixing the total by hand
 function renderPayback() {
+  if (pbEdit && $("pbAmt") && S.payback) return;   // don't wipe what they're typing
   const open = paybackOpen(), P = S.payback;
   $("paybackWrap").hidden = !(open && open.length);
   if (!open || !open.length) { if (P) S.payback = null; return; }
   const due = money().due, later = open.filter(x => !payArrived(x.date));
   const leftTotal = open.reduce((a, x) => a + x.amt, 0);
   $("paybackBox").innerHTML = `
-    <div class="split"><span>Still to pay back</span><span class="num">${fmt(leftTotal)}</span></div>
+    <div class="split"><span>Still to pay back</span><span class="num">${fmt(leftTotal)}${pbEdit ? "" : ` <button class="btn ghost sm" type="button" id="pbEditBtn" style="margin-left:8px">Edit</button>`}</span></div>
+    ${pbEdit ? `<div class="field"><label for="pbAmt">Amount you still need to put back</label><input id="pbAmt" type="number" inputmode="decimal" step="0.01" min="0" value="${leftTotal.toFixed(2)}"></div>
+    <div class="row"><button class="btn ghost sm" type="button" id="pbEditNo">Cancel</button><button class="btn sm" type="button" id="pbEditOk">Save</button></div>` : ""}
     ${speedBtns(leftTotal)}
     <p class="note">The amount is what comes out of each paycheck: Slow is ${PB_SPEEDS.slow[1]} paychecks, Medium ${PB_SPEEDS.med[1]}, Fast ${PB_SPEEDS.fast[1]}.</p>
     ${due.map(({ x, now }) => { const all = now >= x.amt - 0.004, i = S.payback.items.indexOf(x); return `<div class="item" style="grid-template-columns:1fr"><div><div class="name">${now > 0.004 ? `Put ${fmt(now)} back in savings<span class="chip warn">Set aside</span>` : `${fmt(x.amt)} to put back<span class="chip">Waiting</span>`}</div><div class="meta">${all ? `From your ${short(parse(x.date))} paycheck. It's held out of your leftover until you move it.` : now > 0.004 ? `Held out of your leftover until you move it. The other ${fmt(x.amt - now)} waits for your next paycheck, so you don't come up short.` : `There's nothing spare for this right now, so it waits for your next paycheck.`}</div></div><div class="acts" style="grid-column:1;display:flex;flex-wrap:wrap;gap:8px">${now > 0.004 ? `<button class="btn sm" type="button" data-pbdone="${i}" data-amt="${now}">I moved ${all ? "it" : fmt(now)}</button>` : ""}${all ? "" : `<button class="btn ghost sm" type="button" data-pbdone="${i}" data-amt="${x.amt}">I moved all ${fmt(x.amt)}</button>`}</div></div>`; }).join("")}
@@ -3296,8 +3300,17 @@ function renderPayback() {
     <button class="btn ghost sm" type="button" id="pbCancel" style="justify-self:start">Stop payback plan</button>`;
 }
 $("paybackBox").addEventListener("click", e => {
+  if (e.target.id === "pbEditBtn") { pbEdit = true; renderPayback(); $("pbAmt").focus(); $("pbAmt").select(); return; }
+  if (e.target.id === "pbEditNo") { pbEdit = false; renderPayback(); return; }
+  if (e.target.id === "pbEditOk") {
+    const raw = $("pbAmt").value.trim(), v = r2(parseFloat(raw));
+    if (!raw || isNaN(v) || v < 0) { toast("Type an amount first"); return; }
+    pbEdit = false;
+    if (v < 0.01) { S.payback = null; commit("Nothing left to pay back"); return; }
+    setPayback(v, S.payback.from); commit(`Payback is now ${fmt(v)}`); return;
+  }
   const sp = e.target.closest("[data-pbspeed]");
-  if (sp) { S.pbSpeed = sp.dataset.pbspeed; if (S.payback) setPayback(pbTotal(), S.payback.from); commit(`${PB_SPEEDS[S.pbSpeed][0]} payback`); return; }
+  if (sp) { pbEdit = false; S.pbSpeed = sp.dataset.pbspeed; if (S.payback) setPayback(pbTotal(), S.payback.from); commit(`${PB_SPEEDS[S.pbSpeed][0]} payback`); return; }
   const d = e.target.closest("[data-pbdone]");
   if (d) {
     const x = S.payback.items[+d.dataset.pbdone], amt = Math.min(+d.dataset.amt, x ? x.amt : 0); if (!x || x.done || !(amt > 0)) return;
