@@ -345,9 +345,13 @@ form.add > * { min-width: 0; }
       <h2 id="inboxTitle">From your bank</h2>
       <div class="list" id="inboxList"></div>
     </div>
+    <div id="paybackWrap" hidden style="display:grid;gap:10px">
+      <h2>Paying savings back</h2>
+      <div class="card" id="paybackBox"></div>
+    </div>
     <h2>Due before payday</h2>
     <div class="list" id="upcoming"></div>
-    <h2>This month</h2>
+    <h2 id="budHead">This paycheck</h2>
     <div class="card">
       <h3>Groceries</h3><div id="groceryMini"></div>
       <h3>Gas</h3><div id="gasMini"></div>
@@ -360,10 +364,6 @@ form.add > * { min-width: 0; }
     </div>
     <p class="note" id="cmpNote"></p>
     <div class="cmp" id="cmpList"></div>
-    <div id="paybackWrap" hidden>
-      <h2>Paying savings back</h2>
-      <div class="card" id="paybackBox"></div>
-    </div>
     <h2>Spending trends</h2>
     <div class="card chart" id="trendBox"></div>
     <p class="note" id="resetNote"></p>
@@ -403,14 +403,14 @@ form.add > * { min-width: 0; }
       </div>
     </div>
     <div class="sec-head">
-      <h2>Groceries this month</h2>
+      <h2>Groceries</h2>
       <button class="btn ghost sm" id="openList" type="button" style="margin-left:auto;margin-right:8px">Shopping list</button>
       <button class="icon-btn" id="openCalc" type="button" aria-label="Shopping calculator">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8 6.5h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01"/></svg>
       </button>
     </div>
     <div class="card">
-      <div class="field"><label for="gBudget">Monthly grocery budget</label><input id="gBudget" type="number" inputmode="decimal" step="0.01" min="0"></div>
+      <div class="field"><label for="gBudget">Monthly grocery budget</label><input id="gBudget" type="number" inputmode="decimal" step="0.01" min="0"><span class="note" id="gBudgetPer"></span></div>
       <div id="groceryFull"></div>
       <div class="split" id="gSavedRow" hidden><span>Saved with deals and coupons this month</span><span class="num" style="color:var(--warn)" id="gSaved"></span></div>
       <form class="row" id="gForm">
@@ -421,9 +421,9 @@ form.add > * { min-width: 0; }
       <div class="list" id="gList"></div>
     </div>
 
-    <h2>Gas this month</h2>
+    <h2>Gas</h2>
     <div class="card">
-      <div class="field"><label for="gasBudget">Monthly gas budget</label><input id="gasBudget" type="number" inputmode="decimal" step="0.01" min="0"></div>
+      <div class="field"><label for="gasBudget">Monthly gas budget</label><input id="gasBudget" type="number" inputmode="decimal" step="0.01" min="0"><span class="note" id="gasBudgetPer"></span></div>
       <div id="gasFull"></div>
       <form class="grid2" id="gasForm">
         <div class="field full"><label for="gasSt">Station</label>
@@ -437,9 +437,9 @@ form.add > * { min-width: 0; }
       <div class="list" id="gasList"></div>
     </div>
 
-    <h2>Eating out this month</h2>
+    <h2>Eating out</h2>
     <div class="card">
-      <div class="field"><label for="eatBudget">Monthly eating out budget</label><input id="eatBudget" type="number" inputmode="decimal" step="0.01" min="0"></div>
+      <div class="field"><label for="eatBudget">Monthly eating out budget</label><input id="eatBudget" type="number" inputmode="decimal" step="0.01" min="0"><span class="note" id="eatBudgetPer"></span></div>
       <div id="eatFull"></div>
       <form class="grid2" id="eatForm">
         <div class="field"><label for="eatAmt">Amount</label><input id="eatAmt" type="number" inputmode="decimal" step="0.01" min="0" required></div>
@@ -1058,7 +1058,6 @@ function counted(it) {
   const pd = nextPayday();
   return !pd || it.due < pd;
 }
-const spentThisMonth = list => list.filter(g => g.month === curMonth).reduce((a,g)=>a+g.amount,0);
 function planInfo(p) {
   if (p.mode === "now" || !p.due) return { reserved: p.amount, chunks: 1, chunk: p.amount, done: 1, thisPay: p.amount };
   const added = parse(p.added), due = parse(p.due);
@@ -1089,28 +1088,44 @@ function earmark() {
 }
 /** Savings that no plan has a claim on */
 const freeSav = () => Math.max(0, r2((S.savings || 0) - earmark().inSav));
+/** The pay period we're in: it starts the day the last paycheck landed. null without a pay schedule (budgets stay monthly) */
+function budgetSpan() {
+  for (let i = 31; i >= -70; i--) {
+    const d = addDays(today, i);
+    if (!isPayday(d) || !payArrived(iso(d))) continue;
+    let end = null; for (let j = 1; j <= 62 && !end; j++) if (isPayday(addDays(d, j))) end = addDays(d, j - 1);
+    return { pay: d, start: payLands(d), end: end || addDays(d, 13), days: end ? Math.round((end - d) / DAY) + 1 : 14 };
+  }
+  return null;
+}
+/** A monthly budget's share for one paycheck */
+const perPay = b => !b ? 0 : r2(b * 12 / ({ weekly: 52, biweekly: 26, semimonthly: 24 }[S.payFreq] || 12));
+const spentSince = (list, sp) => r2(list.filter(g => sp ? g.date >= iso(sp.start) : g.month === curMonth).reduce((a, g) => a + g.amount, 0));
 function money() {
   const items = viewItems();
   const due = items.filter(counted);
   const billsDue = due.reduce((a,it)=>a+it.amt,0);
   const extraUsed = due.reduce((a,it)=>a + (it.amt - it.b.amount), 0);
-  const gSpent = spentThisMonth(S.groceries), gBudgetLeft = Math.max(0, S.groceryBudget - gSpent);
+  const span = budgetSpan(), share = b => span ? perPay(b) : b || 0;   // budgets start over each payday
+  const gBudget = share(S.groceryBudget), gasBudget = share(S.gasBudget), eatBudget = share(S.eatBudget);
+  const gSpent = spentSince(S.groceries, span), gBudgetLeft = Math.max(0, r2(gBudget - gSpent));
   const gSnap = snapOn() ? Math.min(gBudgetLeft, Math.max(0, S.snap.balance)) : 0;   // SNAP covers this part of the budget
   let gLeft = gBudgetLeft - gSnap, gReleased = 0;
-  // last 5 days of the month: if you haven't bought groceries in that stretch, stop holding the unspent budget
-  const monthEnd = monthBounds(curMonth)[1], daysLeft = Math.round((monthEnd - today) / DAY);
-  if (daysLeft <= 4 && gLeft > 0) {
-    const windowStart = iso(addDays(monthEnd, -4));
-    if (!S.groceries.some(g => g.month === curMonth && g.date >= windowStart)) { gReleased = gLeft; gLeft = 0; }
+  // near the end of the pay period (last 2 days of 14, last 5 of a month): if you haven't bought groceries in that stretch, stop holding the unspent budget
+  const endDay = span ? span.end : monthBounds(curMonth)[1], daysLeft = Math.max(0, Math.round((endDay - today) / DAY));
+  const tail = span ? Math.max(1, Math.round(span.days / 6)) : 5;
+  if (daysLeft < tail && gLeft > 0) {
+    const windowStart = iso(addDays(endDay, 1 - tail));
+    if (!S.groceries.some(g => g.date >= windowStart)) { gReleased = gLeft; gLeft = 0; }
   }
-  const gasSpent = spentThisMonth(S.gas), gasLeft = Math.max(0, S.gasBudget - gasSpent);
-  const eatSpent = spentThisMonth(S.eat), eatLeft = Math.max(0, S.eatBudget - eatSpent);
+  const gasSpent = spentSince(S.gas, span), gasLeft = Math.max(0, r2(gasBudget - gasSpent));
+  const eatSpent = spentSince(S.eat, span), eatLeft = Math.max(0, r2(eatBudget - eatSpent));
   let saveAmt = 0, nowAmt = 0;
   S.plans.forEach(p => { const r = planInfo(p).reserved; if (p.mode === "now" || !p.due) nowAmt += r; else saveAmt += r; });
   const inSav = earmark().inSav;   // already sitting in savings for its plan: not taken out of checking too
   saveAmt = Math.max(0, saveAmt - inSav);
   const left = S.balance - billsDue - gLeft - gasLeft - eatLeft - saveAmt - nowAmt;
-  return { items, billsDue, extraUsed, gSpent, gLeft, gSnap, gReleased, daysLeft, gasSpent, gasLeft, eatSpent, eatLeft, saveAmt, nowAmt, inSav, left };
+  return { span, gBudget, gasBudget, eatBudget, items, billsDue, extraUsed, gSpent, gLeft, gSnap, gReleased, daysLeft, gasSpent, gasLeft, eatSpent, eatLeft, saveAmt, nowAmt, inSav, left };
 }
 
 /* ---------- reminders: 7 days / 3 days / day-of / 7 days late for unpaid bills, plus paydays ---------- */
@@ -1456,7 +1471,7 @@ function renderSummary() {
     ${Math.abs(M.extraUsed) >= 0.005 ? `<div class="sub"><span>${M.extraUsed > 0 ? "includes extra over usual" : "includes savings vs usual"}</span><span class="num">${M.extraUsed > 0 ? "+" : "−"}${fmt(Math.abs(M.extraUsed))}</span></div>` : ""}
     <div><span>Grocery budget left${M.gSnap ? " (after SNAP)" : ""}</span><span class="num">−${fmt(M.gLeft)}</span></div>
     ${M.gSnap ? `<div class="sub"><span>SNAP covers</span><span class="num" style="color:var(--teal)">${fmt(M.gSnap)}</span></div>` : ""}
-    ${M.gReleased ? `<div class="sub" title="The month ends in ${M.daysLeft + 1} day${M.daysLeft ? "s" : ""}. Log a grocery trip and the budget is held again."><span>Freed up, month ends in ${M.daysLeft + 1}d</span><span class="num" style="color:var(--teal)">+${fmt(M.gReleased)}</span></div>` : ""}
+    ${M.gReleased ? `<div class="sub" title="${M.span ? "Payday is" : "The month ends"} in ${M.daysLeft + 1} day${M.daysLeft ? "s" : ""}. Log a grocery trip and the budget is held again."><span>Freed up, ${M.span ? "payday" : "month ends"} in ${M.daysLeft + 1}d</span><span class="num" style="color:var(--teal)">+${fmt(M.gReleased)}</span></div>` : ""}
     <div><span>Gas budget left</span><span class="num">−${fmt(M.gasLeft)}</span></div>
     ${S.eatBudget ? `<div><span>Eating out budget left</span><span class="num">−${fmt(M.eatLeft)}</span></div>` : ""}
     ${M.saveAmt ? `<div><span>Set aside for planned buys</span><span class="num">−${fmt(M.saveAmt)}</span></div>` : ""}
@@ -1467,12 +1482,14 @@ function renderSummary() {
   $("billSummary").innerHTML = `<span>This month <span class="num">${fmt(total)}</span></span>` +
     (Math.abs(d) >= 0.005 ? `<span class="diff ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${fmt(Math.abs(d))} vs usual</span>` : `<span>Matches usual</span>`);
 
-  $("groceryMini").innerHTML = $("groceryFull").innerHTML = meterHtml(M.gSpent, S.groceryBudget);
-  $("gasMini").innerHTML = $("gasFull").innerHTML = meterHtml(M.gasSpent, S.gasBudget);
-  $("eatMini").innerHTML = $("eatFull").innerHTML = meterHtml(M.eatSpent, S.eatBudget);
+  $("groceryMini").innerHTML = $("groceryFull").innerHTML = meterHtml(M.gSpent, M.gBudget);
+  $("gasMini").innerHTML = $("gasFull").innerHTML = meterHtml(M.gasSpent, M.gasBudget);
+  $("eatMini").innerHTML = $("eatFull").innerHTML = meterHtml(M.eatSpent, M.eatBudget);
+  $("budHead").textContent = M.span ? "This paycheck" : "This month";
+  [["gBudget", S.groceryBudget, M.gBudget], ["gasBudget", S.gasBudget, M.gasBudget], ["eatBudget", S.eatBudget, M.eatBudget]].forEach(([id, m, p]) => { $(id + "Per").textContent = M.span && m && S.payFreq !== "monthly" ? `${fmt(p)} per paycheck` : ""; });
 
   const first = new Date(today.getFullYear(), today.getMonth()+1, 1);
-  $("resetNote").textContent = `Grocery, gas and eating out logs and "count now" buys reset on ${first.toLocaleDateString("en-US",{month:"long",day:"numeric"})}. Bills roll to their next due date on their own.`;
+  $("resetNote").textContent = `${M.span ? `Grocery, gas and eating out budgets start over each payday, with that paycheck's share of the month. Their logs` : `Grocery, gas and eating out logs`} and "count now" buys reset on ${first.toLocaleDateString("en-US",{month:"long",day:"numeric"})}. Bills roll to their next due date on their own.`;
   renderHeroBank();
   planPreview();
   if (!$("calcSheet").hidden) renderCalcTotals();
@@ -2451,7 +2468,7 @@ function renderCalcTotals() {
   const T = calcTotals(), M = money();
   // the budget's cash part is already held out of your leftover; only cash beyond it lowers the leftover
   const after = M.left - Math.max(0, T.cash - M.gLeft);
-  const budgetAfter = S.groceryBudget - M.gSpent - T.total;
+  const budgetAfter = M.gBudget - M.gSpent - T.total;
   $("calcSnapRow").hidden = !snapOn();
   $("calcSnapBtn").setAttribute("aria-pressed", S.calc.useSnap !== false);
   $("calcTot").innerHTML = `
@@ -2941,15 +2958,18 @@ function autoBackup(force) {
 }
 
 /* ---------- savings: cover a shortfall, then pay savings back ---------- */
-function paybackReserved() {
-  if (!S.payback) return 0;
-  return S.payback.items.filter(x => !x.done && payArrived(x.date)).reduce((a, x) => a + x.amt, 0);
+function paybackOpen() {
+  if (S.payback && !S.payback.even) setPayback(r2(S.payback.items.filter(x => !x.done).reduce((a, x) => a + x.amt, 0)));   // plans from older versions: split evenly too
+  return S.payback ? S.payback.items.filter(x => !x.done) : [];
+}
+/** What's due back in savings, oldest first, but never more than `spare`: what doesn't fit waits for the next paycheck */
+function paybackDue(spare) {
+  let room = Math.max(0, r2(spare));
+  return paybackOpen().filter(x => payArrived(x.date)).map(x => { const now = r2(Math.min(x.amt, room)); room = r2(room - now); return { x, now }; });
 }
 const _money = money;
 money = function () {
   const M = _money();
-  M.payback = paybackReserved();
-  M.left -= M.payback;
   // said yes to using savings, but the bank's balance doesn't show the transfer yet: keep counting it
   M.fromSav = S.cover && !S.cover.bal ? S.cover.amt : 0;
   M.left += M.fromSav;
@@ -2957,47 +2977,33 @@ money = function () {
   M.left += M.fromPlan;
   M.payIn = payPending().reduce((a, x) => a + x.amt, 0);   // landed, but the balance doesn't show it yet
   M.left += M.payIn;
+  // last, so paying savings back can use up what's spare but never make them look short
+  M.due = paybackDue(M.left);
+  M.payback = r2(M.due.reduce((a, d) => a + d.now, 0));
+  M.left = r2(M.left - M.payback) || 0;
   return M;
 };
-// paydays after the next one, with each pay period's spare money (paycheck minus bills, budgets and planned buys)
-function payPeriods(n) {
-  const out = [];
-  let d = upcomingPay(); if (!d) return out;
-  const pays = [d];
-  for (let i = 1; i <= 400 && pays.length < n + 1; i++) { const x = addDays(d, i); if (isPayday(x)) pays.push(x); }
-  const daily = (S.groceryBudget + S.gasBudget + (S.eatBudget || 0)) * 12 / 365;
-  for (let i = 0; i < pays.length - 1; i++) {
-    const from = pays[i], to = addDays(pays[i + 1], -1), days = Math.round((pays[i + 1] - from) / DAY);
-    let bills = 0;
-    S.bills.forEach(b => occsBetween(b, from, to).forEach(o => { if (!isPaidK(b, o.k)) bills += itemFor(b, o.k, o.d).amt; }));
-    let plans = 0;
-    S.plans.forEach(p => { if (p.mode === "save" && p.due && parse(p.due) >= from) plans += planInfo(p).chunk; });
-    out.push({ date: from, spare: Math.floor((S.payAmt - bills - daily * days - plans) * 100) / 100 });
-  }
-  return out;
+/* paying savings back: the same amount from each paycheck, over more or fewer paychecks */
+const PB_SPEEDS = { slow: ["Slow", 8], med: ["Medium", 4], fast: ["Fast", 2] };
+const pbSpeed = () => PB_SPEEDS[S.pbSpeed] ? S.pbSpeed : "slow";
+const pbShare = (amount, speed) => Math.min(amount, Math.ceil(r2(amount * 100) / PB_SPEEDS[speed][1]) / 100);
+/** Split an amount evenly over paychecks. from: the first payday that can take part (it isn't the paycheck they were just short on) */
+function spreadPayback(amount, from) {
+  const days = [], cur = budgetSpan(), done = S.payback ? S.payback.items.filter(x => x.done) : [];
+  if (cur && (!from || iso(cur.pay) >= from) && !done.some(x => x.date === iso(cur.pay))) days.push(iso(cur.pay));
+  const n = PB_SPEEDS[pbSpeed()][1], per = pbShare(amount, pbSpeed());
+  for (let d = upcomingPay(), i = 0; d && days.length < n && i < 400; i++, d = addDays(d, 1)) if (isPayday(d)) days.push(iso(d));
+  const items = []; let left = r2(amount);
+  for (const date of days) { if (left < 0.005) break; const amt = Math.min(per, left); items.push({ date, amt: r2(amt), done: false }); left = r2(left - amt); }
+  return items;
 }
-// quickest payback that never leaves a pay period below zero
-function buildPayback(amount) {
-  const items = [];
-  let left = Math.round(amount * 100) / 100;
-  if (S.payAmt > 0) {
-    for (const p of payPeriods(26)) {
-      if (left <= 0.004) break;
-      const put = Math.min(left, Math.max(0, p.spare));
-      if (put >= 0.01) { items.push({ date: iso(p.date), amt: Math.round(put * 100) / 100, done: false }); left = Math.round((left - put) * 100) / 100; }
-    }
-    return { items, left, smart: true };
-  }
-  // no paycheck amount: split evenly over the next 4 paydays
-  const per = Math.ceil(amount / 4 * 100) / 100;
-  let d = upcomingPay();
-  for (let i = 0; i < 4 && d && left > 0.004; i++) {
-    const put = Math.min(per, left);
-    items.push({ date: iso(d), amt: put, done: false }); left = Math.round((left - put) * 100) / 100;
-    for (let j = 1; j < 40; j++) { const x = addDays(d, j); if (isPayday(x)) { d = x; break; } }
-  }
-  return { items, left, smart: false };
+function setPayback(amount, from) {
+  const old = S.payback, done = old ? old.items.filter(x => x.done) : [], items = spreadPayback(amount, from);
+  if (!items.length) { if (old) old.even = true; return; }   // no pay schedule to spread it over
+  S.payback = { total: r2(amount), started: old ? old.started : iso(today), even: true, from: from || "", items: [...done, ...items] };
 }
+const pbTotal = () => r2(paybackOpen().reduce((a, x) => a + x.amt, 0));
+const speedBtns = amount => `<div class="seg" role="group" aria-label="How fast to pay savings back">${Object.entries(PB_SPEEDS).map(([k, [label]]) => `<button type="button" data-pbspeed="${k}" aria-pressed="${k === pbSpeed()}">${label}<br><span class="num" style="font-size:12px">${fmt(pbShare(amount, k))}</span></button>`).join("")}</div>`;
 let coverPlanOn = true;
 function shortfall() { const M = money(); return M.left < -0.004 ? Math.round(-M.left * 100) / 100 : 0; }
 function renderCover() {
@@ -3034,18 +3040,19 @@ function openCover() {
     <div><span>Savings</span><span class="num"><span class="was">${fmt(sav)}</span><b>${fmt(sav - use)}</b></span></div>
     <div><span>Move to checking</span><span class="num"><b>${fmt(use)}</b></span></div>`;
   $("coverPlanBtn").setAttribute("aria-pressed", coverPlanOn);
-  const P = buildPayback(use);
-  $("coverPlan").innerHTML = !coverPlanOn ? "" : P.items.length ? `
-    <div class="plan-tbl">${P.items.map(x => `<div><span>Payday ${short(parse(x.date))}</span><b class="num">${fmt(x.amt)}</b></div>`).join("")}</div>
-    <p class="note">${P.left > 0.004 ? `That covers ${fmt(use - P.left)} in the next year; the last ${fmt(P.left)} needs extra income.` : `Paid back by ${short(parse(P.items[P.items.length - 1].date))}${P.smart ? ", the fastest way that keeps every pay period above $0." : "."}`}${P.smart ? "" : " Add your paycheck amount in Settings for a plan that fits around your bills."}</p>`
-    : `<p class="note">Your upcoming paychecks are fully used by bills and budgets, so there's no room to pay it back yet. You can still use savings.</p>`;
+  const all = r2(use + pbTotal()), plan = spreadPayback(all, iso(upcomingPay() || today));
+  $("coverPlan").innerHTML = !coverPlanOn ? "" : plan.length ? `${speedBtns(all)}
+    <p class="note">${fmt(plan[0].amt)} from each paycheck, starting ${short(parse(plan[0].date))}, done by ${short(parse(plan[plan.length - 1].date))}.${all > use + 0.004 ? ` That includes ${fmt(all - use)} you're already paying back.` : ""} If a paycheck can't spare it, that part waits for the next one.</p>`
+    : `<p class="note">Add your payday in Settings to pay it back from your paychecks. You can still use savings.</p>`;
   $("coverNote").textContent = `Move ${fmt(use)} from savings into checking in your bank app. Shadow Coin adds it to your balance now${bankLinked() ? " and your next bank sync confirms it" : ""}.`;
   $("coverGo").textContent = `Use ${fmt(use)} from savings`;
   openSheet("coverSheet");
 }
+$("math").addEventListener("click", e => { if (!e.target.closest("#pbJump")) return; $("tab-overview").click(); $("paybackWrap").scrollIntoView({ behavior: "smooth", block: "center" }); });
 $("coverOpen").addEventListener("click", openCover);
 $("coverHide").addEventListener("click", () => { S.coverAns = { until: coverUntil(), short: shortfall() }; save(); renderCover(); });
 $("coverPlanBtn").addEventListener("click", () => { coverPlanOn = !coverPlanOn; openCover(); });
+$("coverPlan").addEventListener("click", e => { const b = e.target.closest("[data-pbspeed]"); if (!b) return; S.pbSpeed = b.dataset.pbspeed; if (S.payback) setPayback(pbTotal(), S.payback.from); commit(""); openCover(); });
 $("coverGo").addEventListener("click", () => {
   const use = Math.min(shortfall(), freeSav()); if (!use) return;
   S.cover = { amt: use, date: iso(today), until: coverUntil(), savWas: S.savings, sav: true, bal: true, payback: S.payback ? JSON.parse(JSON.stringify(S.payback)) : null };
@@ -3053,8 +3060,7 @@ $("coverGo").addEventListener("click", () => {
   S.balance = Math.round((S.balance + use) * 100) / 100;
   S.coverAns = { until: S.cover.until, short: shortfall() };
   if (coverPlanOn) {
-    const P = buildPayback(use), old = S.payback && S.payback.items.filter(x => !x.done) || [];
-    S.payback = { total: use + old.reduce((a, x) => a + x.amt, 0), started: iso(today), items: [...old, ...P.items].sort((a, b) => a.date < b.date ? -1 : 1) };
+    setPayback(r2(use + pbTotal()), iso(upcomingPay() || today));
   }
   closeSheet("coverSheet");
   commit(`Used ${fmt(use)} from savings`);
@@ -3187,23 +3193,28 @@ function planUseExpire() {
   if (iso(today) >= c.until) { S.planUse = null; save(); }
 }
 function renderPayback() {
-  const P = S.payback, open = P && P.items.filter(x => !x.done);
+  const open = paybackOpen(), P = S.payback;
   $("paybackWrap").hidden = !(open && open.length);
   if (!open || !open.length) { if (P) S.payback = null; return; }
-  const due = open.filter(x => payArrived(x.date)), later = open.filter(x => !payArrived(x.date));
+  const due = money().due, later = open.filter(x => !payArrived(x.date));
   const leftTotal = open.reduce((a, x) => a + x.amt, 0);
   $("paybackBox").innerHTML = `
     <div class="split"><span>Still to pay back</span><span class="num">${fmt(leftTotal)}</span></div>
-    ${due.map(x => `<div class="item"><span></span><div><div class="name">Put ${fmt(x.amt)} back in savings<span class="chip warn">Set aside</span></div><div class="meta">From your ${short(parse(x.date))} paycheck. It's held out of your leftover until you move it.</div></div><span></span><div class="acts"><button class="btn sm" type="button" data-pbdone="${x.date}">I moved it</button></div></div>`).join("")}
+    ${speedBtns(leftTotal)}
+    <p class="note">The amount is what comes out of each paycheck: Slow is ${PB_SPEEDS.slow[1]} paychecks, Medium ${PB_SPEEDS.med[1]}, Fast ${PB_SPEEDS.fast[1]}.</p>
+    ${due.map(({ x, now }) => { const all = now >= x.amt - 0.004, i = S.payback.items.indexOf(x); return `<div class="item" style="grid-template-columns:1fr"><div><div class="name">${now > 0.004 ? `Put ${fmt(now)} back in savings<span class="chip warn">Set aside</span>` : `${fmt(x.amt)} to put back<span class="chip">Waiting</span>`}</div><div class="meta">${all ? `From your ${short(parse(x.date))} paycheck. It's held out of your leftover until you move it.` : now > 0.004 ? `Held out of your leftover until you move it. The other ${fmt(x.amt - now)} waits for your next paycheck, so you don't come up short.` : `There's nothing spare for this right now, so it waits for your next paycheck.`}</div></div><div class="acts" style="grid-column:1;display:flex;flex-wrap:wrap;gap:8px">${now > 0.004 ? `<button class="btn sm" type="button" data-pbdone="${i}" data-amt="${now}">I moved ${all ? "it" : fmt(now)}</button>` : ""}${all ? "" : `<button class="btn ghost sm" type="button" data-pbdone="${i}" data-amt="${x.amt}">I moved all ${fmt(x.amt)}</button>`}</div></div>`; }).join("")}
     ${later.length ? `<div class="plan-tbl">${later.map(x => `<div><span>Payday ${short(parse(x.date))}</span><b class="num">${fmt(x.amt)}</b></div>`).join("")}</div>` : ""}
     <button class="btn ghost sm" type="button" id="pbCancel" style="justify-self:start">Stop payback plan</button>`;
 }
 $("paybackBox").addEventListener("click", e => {
+  const sp = e.target.closest("[data-pbspeed]");
+  if (sp) { S.pbSpeed = sp.dataset.pbspeed; if (S.payback) setPayback(pbTotal(), S.payback.from); commit(`${PB_SPEEDS[S.pbSpeed][0]} payback`); return; }
   const d = e.target.closest("[data-pbdone]");
   if (d) {
-    const x = S.payback.items.find(i => i.date === d.dataset.pbdone && !i.done); if (!x) return;
-    x.done = true; S.savings = Math.round((S.savings + x.amt) * 100) / 100; S.balance = Math.round((S.balance - x.amt) * 100) / 100;
-    commit(`${fmt(x.amt)} back in savings`); return;
+    const x = S.payback.items[+d.dataset.pbdone], amt = Math.min(+d.dataset.amt, x ? x.amt : 0); if (!x || x.done || !(amt > 0)) return;
+    x.amt = r2(x.amt - amt); if (x.amt < 0.005) { x.amt = amt; x.done = true; }
+    S.savings = r2((S.savings || 0) + amt); S.balance = r2(S.balance - amt);
+    commit(`${fmt(amt)} back in savings`); return;
   }
   if (e.target.id === "pbCancel") {
     if (e.target.dataset.armed) { S.payback = null; commit("Payback plan stopped"); return; }
@@ -3300,6 +3311,8 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Budgets start over each payday", "Your grocery, gas and eating out budgets are now split by paycheck. Each payday you get a fresh share, so a $400 monthly budget is about $184 every 2 weeks."],
+  ["Pay savings back at your speed", "What you owe your savings is split evenly across your paychecks. Pick Slow, Medium or Fast on the Overview. It never takes more than a paycheck can spare."],
   ["Planned buys are protected", "Money you've set aside for a planned buy stays set aside. If it's already in your savings, it isn't counted twice, and your \"use savings\" offer leaves it alone. If you're still short, Shadow Coin asks first before touching it, and that plan starts over from $0. You can undo it until payday."],
   ["Paid early or late?", "Shadow Coin now notices when your paycheck lands, early or late, and adjusts what you have left. Your normal schedule stays the same."],
   ["Reminders", "Fixed a bug where opening or updating the app right when a reminder was due could make it disappear."],
@@ -3747,7 +3760,7 @@ renderSummary = function () {
   if (M.payIn) $("math").insertAdjacentHTML("beforeend", `<div><span>Paycheck (not in your balance yet)</span><span class="num">+${fmt(M.payIn)}</span></div>`);
   if (M.fromSav) $("math").insertAdjacentHTML("beforeend", `<div><span>From savings (waiting on transfer)</span><span class="num">+${fmt(M.fromSav)}</span></div>`);
   if (M.fromPlan) $("math").insertAdjacentHTML("beforeend", `<div><span>From planned buy money (waiting on transfer)</span><span class="num">+${fmt(M.fromPlan)}</span></div>`);
-  if (M.payback) $("math").insertAdjacentHTML("beforeend", `<div><span>Paying savings back</span><span class="num">−${fmt(M.payback)}</span></div>`);
+  if (M.payback) $("math").insertAdjacentHTML("beforeend", `<div><span>Paying savings back <button type="button" id="pbJump" style="background:none;border:0;padding:4px 6px;color:var(--teal);font:600 13px var(--f-body);cursor:pointer">${PB_SPEEDS[pbSpeed()][0]} · change</button></span><span class="num">−${fmt(M.payback)}</span></div>`);
   if (S.savings > 0.004) $("math").insertAdjacentHTML("beforeend", `<div class="sub"><span>Savings (kept separate)</span><span class="num" style="color:var(--muted)">${fmt(S.savings)}</span></div>`);
   renderCover();
 };
