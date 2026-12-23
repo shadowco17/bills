@@ -1308,7 +1308,7 @@ function balanceFromBank(acct) {
   B.raw = raw; B.balAt = at; B.noAvail = avail == null;
   const said = readMinus();
   if (!(said && said.v > 0) && raw > 0 && S.balance < 0 && Math.abs(raw + S.balance) < 0.01) { S.minus = raw; S.minusAt = Date.now(); }
-  const nb = S.notif.bal, live = nb && nb.at > B.asOf && Date.now() - nb.at < PEND_DAYS * DAY;   // Chime's own number is newer
+  const alertBal = S.notif.bal, nb = S.hand && Date.now() - S.hand.at < 3 * DAY && !(alertBal && alertBal.at > S.hand.at) ? S.hand : alertBal, live = nb && nb.at > B.asOf && Date.now() - nb.at < PEND_DAYS * DAY;   // Chime's own number is newer
   const base = live ? nb.v : S.minus && Math.abs(raw - S.minus) < 0.01 ? -raw : raw;
   const add = live ? S.pend.filter(x => x.at > nb.at) : pendWaiting();
   S.balance = r2(base + add.reduce((a, x) => a + x.a, 0));
@@ -2253,9 +2253,13 @@ function readMinus() {
 }
 function keepMinus() {
   readMinus();
+  // the balance noted when the paycheck landed may have lost its minus sign too
+  if (S.minus) payPending().forEach(x => { if (Math.abs((x.balWas || 0) - S.minus) < 0.01) x.balWas = -S.minus; });
   if (S.minus && S.balance > 0 && Math.abs(S.balance - S.minus) < 0.01) S.balance = -S.minus;
 }
-function signByHand() { S.signAt = Date.now(); S.minus = S.balance < 0 ? -S.balance : 0; }
+function signByHand() {
+  S.hand = { v: S.balance, at: Date.now() };   // a balance typed in holds until the bank has something newer
+  S.signAt = Date.now(); S.minus = S.balance < 0 ? -S.balance : 0; }
 function render() {
   keepMinus();
   const a = document.activeElement;
@@ -2290,6 +2294,8 @@ $("openSettings").addEventListener("click", () => { render(); openSheet("setting
 function setBalance(v) { S.balance = num(v); signByHand(); save(); renderSummary(); markSign(); }
 $("balance").addEventListener("input", e => setBalance(e.target.value));
 $("heroBal").addEventListener("input", e => setBalance(e.target.value));
+// done typing: if the new balance has the paycheck in it, don't count the paycheck again
+["balance", "heroBal"].forEach(id => $(id).addEventListener("change", () => { payTick(); save(); renderSummary(); }));
 // Android's number keypad has no minus key, so ± flips the sign of the balance
 document.addEventListener("click", e => {
   if (!e.target.closest("[data-sign]")) return;
