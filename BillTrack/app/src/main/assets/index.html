@@ -2382,10 +2382,17 @@ $("testNotif").addEventListener("click", () => {
   try { window.Android.test(); toast("Test sent"); } catch (e) { toast("Reminders work in the Android app"); }
 });
 
-// the tab bar hides while the keyboard is up
-const typesText = el => el && el.matches && el.matches("input:not([type=checkbox]):not([type=radio]):not([type=date]):not([type=time]), textarea");
-document.addEventListener("focusin", e => document.body.classList.toggle("typing", typesText(e.target)));
-document.addEventListener("focusout", () => setTimeout(() => document.body.classList.toggle("typing", typesText(document.activeElement)), 0));
+// the tab bar hides only while the keyboard is really up (the screen got shorter), not just because a box has focus
+const typesText = el => !!(el && el.matches && el.matches("input:not([type=checkbox]):not([type=radio]), textarea"));
+let fullH = window.innerHeight;
+function keyboardCheck() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  if (h > fullH) fullH = h;
+  document.body.classList.toggle("typing", h < fullH - 140 && typesText(document.activeElement));
+}
+window.addEventListener("resize", keyboardCheck);
+if (window.visualViewport) window.visualViewport.addEventListener("resize", keyboardCheck);
+document.addEventListener("focusout", () => setTimeout(keyboardCheck, 0));
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
   ["overview","bills","spend"].forEach(id => $(id).hidden = id !== b.dataset.tab);
