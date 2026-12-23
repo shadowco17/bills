@@ -35,7 +35,7 @@
 html, body { background: var(--bg); color: var(--fg); }
 body { font-family: var(--f-body); font-size: 15px; line-height: 1.45; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
-.wrap { max-width: 480px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 96px; }
+.wrap { max-width: 480px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 120px; }
 .num { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
 h1, h2, h3 { font-family: var(--f-display); margin: 0; text-wrap: balance; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
@@ -84,9 +84,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .math .sub { font-size: 12px; padding-left: 10px; }
 .math .sub span:last-child { color: var(--warn); }
 
-nav { display: flex; gap: 4px; margin-top: 12px; background: var(--surface); padding: 4px; border-radius: 12px; border: 1px solid var(--line); }
-nav button { flex: 1; background: none; border: 0; color: var(--muted); padding: 9px 4px; border-radius: 9px; font: 600 14px var(--f-body); cursor: pointer; }
-nav button[aria-selected="true"] { background: var(--teal); color: var(--teal-ink); }
+nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; justify-content: center; gap: 4px; background: var(--surface); border-top: 1px solid var(--line); padding: 6px max(8px, env(safe-area-inset-left, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-right, 0px)); }
+nav button { flex: 1; max-width: 170px; display: grid; justify-items: center; gap: 2px; background: none; border: 0; color: var(--muted); padding: 6px 4px; border-radius: 10px; font: 600 12px var(--f-body); cursor: pointer; }
+nav button svg { width: 22px; height: 22px; }
+nav button[aria-selected="true"] { color: var(--teal); }
+body.typing nav { display: none; }   /* out of the way of the keyboard */
 
 section { display: grid; gap: 14px; margin-top: 20px; }
 .sec-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -205,7 +207,7 @@ form.add > * { min-width: 0; }
 .mini-left { font-family: var(--f-num); font-size: 12px; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--teal) 14%, transparent); white-space: nowrap; }
 .mini-left.neg { background: color-mix(in srgb, var(--bad) 16%, transparent); }
 
-.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 40; background: var(--teal); color: var(--teal-ink); padding: 8px 16px; border-radius: 99px; font-weight: 600; font-size: 13px; max-width: calc(100% - 32px); text-align: center; }
+.toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 40; background: var(--teal); color: var(--teal-ink); padding: 8px 16px; border-radius: 99px; font-weight: 600; font-size: 13px; max-width: calc(100% - 32px); text-align: center; }
 .cover-card { margin-top: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, var(--surface)); display: grid; gap: 8px; font-size: 14px; }
 .cover-card .row { justify-content: flex-end; }
 .pay-card { border-color: var(--teal-deep); background: var(--surface-2); }
@@ -341,9 +343,9 @@ form.add > * { min-width: 0; }
   </div>
 
   <nav role="tablist">
-    <button role="tab" id="tab-overview" aria-selected="true" data-tab="overview">Overview</button>
-    <button role="tab" id="tab-bills" aria-selected="false" data-tab="bills">Bills</button>
-    <button role="tab" id="tab-spend" aria-selected="false" data-tab="spend">Spending</button>
+    <button role="tab" id="tab-overview" aria-selected="true" data-tab="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Overview</span></button>
+    <button role="tab" id="tab-bills" aria-selected="false" data-tab="bills"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>Bills</span></button>
+    <button role="tab" id="tab-spend" aria-selected="false" data-tab="spend"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h2l2.5 10h10L20 8H7"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>Spending</span></button>
   </nav>
 
   <section id="overview">
@@ -2380,6 +2382,10 @@ $("testNotif").addEventListener("click", () => {
   try { window.Android.test(); toast("Test sent"); } catch (e) { toast("Reminders work in the Android app"); }
 });
 
+// the tab bar hides while the keyboard is up
+const typesText = el => el && el.matches && el.matches("input:not([type=checkbox]):not([type=radio]):not([type=date]):not([type=time]), textarea");
+document.addEventListener("focusin", e => document.body.classList.toggle("typing", typesText(e.target)));
+document.addEventListener("focusout", () => setTimeout(() => document.body.classList.toggle("typing", typesText(document.activeElement)), 0));
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
   ["overview","bills","spend"].forEach(id => $(id).hidden = id !== b.dataset.tab);
@@ -3511,7 +3517,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
-  ["A cleaner look", "Less on each screen: tap See the math under your leftover for the full breakdown. Budgets you don't use are hidden, charts and payback dates open when you tap them, and Settings folds into sections, with SNAP and Kroger prices under Extras."],
+  ["A cleaner look", "Less on each screen: tap See the math under your leftover for the full breakdown. Budgets you don't use are hidden, charts and payback dates open when you tap them, and Settings folds into sections, with SNAP and Kroger prices under Extras. The Overview, Bills and Spending tabs are now at the bottom of the screen."],
   ["Budget by paycheck or by month", "Each budget on the Spending tab has a switch. Each paycheck: type $200 and you get $200 every payday. Whole month: Shadow Coin splits the amount across your paychecks."],
   ["Chime alerts count right away", "With your bank linked, purchases and deposits from Chime alerts change your balance and budgets as soon as they come in. When the bank catches up, it confirms them without counting them twice."],
   ["Budgets start over each payday", "Your grocery, gas and eating out budgets are now split by paycheck. Each payday you get a fresh share, so a $400 monthly budget is about $184 every 2 weeks."],
