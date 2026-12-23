@@ -410,7 +410,7 @@ form.add > * { min-width: 0; }
       </button>
     </div>
     <div class="card">
-      <div class="field"><label for="gBudget">Monthly grocery budget</label><input id="gBudget" type="number" inputmode="decimal" step="0.01" min="0"><span class="note" id="gBudgetPer"></span></div>
+      <div class="field"><label for="gBudget" id="gBudgetLbl">Grocery budget</label><input id="gBudget" type="number" inputmode="decimal" step="0.01" min="0"><div class="seg" id="gBudgetMode" role="group" aria-label="Grocery budget is for"><button type="button" data-bmode="gBudget|pay">Each paycheck</button><button type="button" data-bmode="gBudget|month">Whole month</button></div><span class="note" id="gBudgetPer"></span></div>
       <div id="groceryFull"></div>
       <div class="split" id="gSavedRow" hidden><span>Saved with deals and coupons this month</span><span class="num" style="color:var(--warn)" id="gSaved"></span></div>
       <form class="row" id="gForm">
@@ -423,7 +423,7 @@ form.add > * { min-width: 0; }
 
     <h2>Gas</h2>
     <div class="card">
-      <div class="field"><label for="gasBudget">Monthly gas budget</label><input id="gasBudget" type="number" inputmode="decimal" step="0.01" min="0"><span class="note" id="gasBudgetPer"></span></div>
+      <div class="field"><label for="gasBudget" id="gasBudgetLbl">Gas budget</label><input id="gasBudget" type="number" inputmode="decimal" step="0.01" min="0"><div class="seg" id="gasBudgetMode" role="group" aria-label="Gas budget is for"><button type="button" data-bmode="gasBudget|pay">Each paycheck</button><button type="button" data-bmode="gasBudget|month">Whole month</button></div><span class="note" id="gasBudgetPer"></span></div>
       <div id="gasFull"></div>
       <form class="grid2" id="gasForm">
         <div class="field full"><label for="gasSt">Station</label>
@@ -439,7 +439,7 @@ form.add > * { min-width: 0; }
 
     <h2>Eating out</h2>
     <div class="card">
-      <div class="field"><label for="eatBudget">Monthly eating out budget</label><input id="eatBudget" type="number" inputmode="decimal" step="0.01" min="0"><span class="note" id="eatBudgetPer"></span></div>
+      <div class="field"><label for="eatBudget" id="eatBudgetLbl">Eating out budget</label><input id="eatBudget" type="number" inputmode="decimal" step="0.01" min="0"><div class="seg" id="eatBudgetMode" role="group" aria-label="Eating out budget is for"><button type="button" data-bmode="eatBudget|pay">Each paycheck</button><button type="button" data-bmode="eatBudget|month">Whole month</button></div><span class="note" id="eatBudgetPer"></span></div>
       <div id="eatFull"></div>
       <form class="grid2" id="eatForm">
         <div class="field"><label for="eatAmt">Amount</label><input id="eatAmt" type="number" inputmode="decimal" step="0.01" min="0" required></div>
@@ -1100,14 +1100,20 @@ function budgetSpan() {
 }
 /** A monthly budget's share for one paycheck */
 const perPay = b => !b ? 0 : r2(b * 12 / ({ weekly: 52, biweekly: 26, semimonthly: 24 }[S.payFreq] || 12));
+/** Each budget is either an amount for every paycheck, or for the whole month and split across paychecks */
+const budMode = id => (S.budMode && S.budMode[id]) || "month";
+function budModes() {   // budgets from before this choice were monthly, so they stay that way
+  S.budMode ||= {};
+  [["gBudget", S.groceryBudget], ["gasBudget", S.gasBudget], ["eatBudget", S.eatBudget]].forEach(([id, v]) => S.budMode[id] ||= v > 0 ? "month" : "pay");
+}
 const spentSince = (list, sp) => r2(list.filter(g => sp ? g.date >= iso(sp.start) : g.month === curMonth).reduce((a, g) => a + g.amount, 0));
 function money() {
   const items = viewItems();
   const due = items.filter(counted);
   const billsDue = due.reduce((a,it)=>a+it.amt,0);
   const extraUsed = due.reduce((a,it)=>a + (it.amt - it.b.amount), 0);
-  const span = budgetSpan(), share = b => span ? perPay(b) : b || 0;   // budgets start over each payday
-  const gBudget = share(S.groceryBudget), gasBudget = share(S.gasBudget), eatBudget = share(S.eatBudget);
+  const span = budgetSpan(), share = (b, id) => span && budMode(id) === "month" ? perPay(b) : b || 0;   // budgets start over each payday
+  const gBudget = share(S.groceryBudget, "gBudget"), gasBudget = share(S.gasBudget, "gasBudget"), eatBudget = share(S.eatBudget, "eatBudget");
   const gSpent = spentSince(S.groceries, span), gBudgetLeft = Math.max(0, r2(gBudget - gSpent));
   const gSnap = snapOn() ? Math.min(gBudgetLeft, Math.max(0, S.snap.balance)) : 0;   // SNAP covers this part of the budget
   let gLeft = gBudgetLeft - gSnap, gReleased = 0;
@@ -1557,7 +1563,14 @@ function renderSummary() {
   $("gasMini").innerHTML = $("gasFull").innerHTML = meterHtml(M.gasSpent, M.gasBudget);
   $("eatMini").innerHTML = $("eatFull").innerHTML = meterHtml(M.eatSpent, M.eatBudget);
   $("budHead").textContent = M.span ? "This paycheck" : "This month";
-  [["gBudget", S.groceryBudget, M.gBudget], ["gasBudget", S.gasBudget, M.gasBudget], ["eatBudget", S.eatBudget, M.eatBudget]].forEach(([id, m, p]) => { $(id + "Per").textContent = M.span && m && S.payFreq !== "monthly" ? `${fmt(p)} per paycheck` : ""; });
+  const split = M.span && S.payFreq !== "monthly";   // paid monthly or no schedule: both choices mean the same thing
+  [["gBudget", "Grocery", S.groceryBudget, M.gBudget], ["gasBudget", "Gas", S.gasBudget, M.gasBudget], ["eatBudget", "Eating out", S.eatBudget, M.eatBudget]].forEach(([id, name, m, p]) => {
+    const mode = budMode(id);
+    $(id + "Lbl").textContent = split ? name + " budget" : `Monthly ${name.toLowerCase()} budget`;
+    $(id + "Mode").hidden = !split;
+    $(id + "Mode").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.bmode === id + "|" + mode));
+    $(id + "Per").textContent = !split || !m ? "" : mode === "month" ? `Split up: ${fmt(p)} from each paycheck` : `${fmt(m)} every paycheck`;
+  });
 
   const first = new Date(today.getFullYear(), today.getMonth()+1, 1);
   $("resetNote").textContent = `${M.span ? `Grocery, gas and eating out budgets start over each payday, with that paycheck's share of the month. Their logs` : `Grocery, gas and eating out logs`} and "count now" buys reset on ${first.toLocaleDateString("en-US",{month:"long",day:"numeric"})}. Bills roll to their next due date on their own.`;
@@ -1594,12 +1607,16 @@ function renderLists() {
         <button class="btn ghost sm" type="button" data-ib="${esc(t.id)}" data-act="skip">Ignore</button>
       </div></div>`).join("");
 
-  const gs = S.groceries.filter(g => g.month === curMonth).slice().reverse();
-  $("gList").innerHTML = gs.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.store || "Groceries")}</div><div class="meta">${short(parse(g.date))}${g.snap && snapOn() ? ` · <span style="color:var(--teal)">${fmt(g.snap)} SNAP</span>` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete trip" data-delg="${g.id}">×</button></div></div>`).join("");
-  const gas = S.gas.filter(g => g.month === curMonth).slice().reverse();
-  $("gasList").innerHTML = gas.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.station || "Gas")}</div><div class="meta">${short(parse(g.date))}${g.gallons ? ` · ${g.gallons} gal · ${fmt(g.amount / g.gallons)}/gal` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete fill-up" data-delgas="${g.id}">×</button></div></div>`).join("");
-  const eat = S.eat.filter(g => g.month === curMonth).slice().reverse();
-  $("eatList").innerHTML = eat.map(g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.where || "Eating out")}</div><div class="meta">${short(parse(g.date))}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete meal" data-deleat="${g.id}">×</button></div></div>`).join("");
+  // this paycheck's spending first, then what came before it and no longer counts
+  const span = budgetSpan(), from = span ? iso(span.start) : "", recent = l => l.filter(g => g.month === curMonth || (from && g.date >= from)).reverse();
+  const divided = (l, row) => { const now = from ? l.filter(g => g.date >= from) : l, old = from ? l.filter(g => g.date < from) : [];
+    return now.map(row).join("") + (old.length ? `<div class="split" style="padding-top:6px"><span>Before this paycheck, not counted</span><span class="num">${fmt(old.reduce((a, g) => a + g.amount, 0))}</span></div>` + old.map(row).join("") : ""); };
+  const gs = recent(S.groceries);
+  $("gList").innerHTML = divided(gs, g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.store || "Groceries")}</div><div class="meta">${short(parse(g.date))}${g.snap && snapOn() ? ` · <span style="color:var(--teal)">${fmt(g.snap)} SNAP</span>` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete trip" data-delg="${g.id}">×</button></div></div>`);
+  const gas = recent(S.gas);
+  $("gasList").innerHTML = divided(gas, g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.station || "Gas")}</div><div class="meta">${short(parse(g.date))}${g.gallons ? ` · ${g.gallons} gal · ${fmt(g.amount / g.gallons)}/gal` : ""}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete fill-up" data-delgas="${g.id}">×</button></div></div>`);
+  const eat = recent(S.eat);
+  $("eatList").innerHTML = divided(eat, g => `<div class="item"><span></span><div><div class="name" style="font-weight:500">${esc(g.where || "Eating out")}</div><div class="meta">${short(parse(g.date))}</div></div><div class="amt-col"><span class="amt">${fmt(g.amount)}</span><button class="del" aria-label="Delete meal" data-deleat="${g.id}">×</button></div></div>`);
 
   const EM = earmark();
   $("planList").innerHTML = S.plans.length ? S.plans.map(p => {
@@ -2313,6 +2330,10 @@ $("heroToggle").addEventListener("click", e => {
 });
 $("payFreq").addEventListener("change", e => { S.payFreq = e.target.value; payReset(); commit("Pay schedule updated"); });
 $("payAnchor").addEventListener("change", e => { S.payAnchor = e.target.value; payReset(); commit(); });
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-bmode]"); if (!b) return;
+  const [id, mode] = b.dataset.bmode.split("|"); S.budMode[id] = mode; commit(mode === "pay" ? "Same amount every paycheck" : "Split across the month's paychecks");
+});
 $("gBudget").addEventListener("input", e => { S.groceryBudget = num(e.target.value); save(); renderSummary(); });
 $("gasBudget").addEventListener("input", e => { S.gasBudget = num(e.target.value); save(); renderSummary(); });
 $("eatBudget").addEventListener("input", e => { S.eatBudget = num(e.target.value); save(); renderSummary(); });
@@ -3434,6 +3455,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Budget by paycheck or by month", "Each budget on the Spending tab has a switch. Each paycheck: type $200 and you get $200 every payday. Whole month: Shadow Coin splits the amount across your paychecks."],
   ["Chime alerts count right away", "With your bank linked, purchases and deposits from Chime alerts change your balance and budgets as soon as they come in. When the bank catches up, it confirms them without counting them twice."],
   ["Budgets start over each payday", "Your grocery, gas and eating out budgets are now split by paycheck. Each payday you get a fresh share, so a $400 monthly budget is about $184 every 2 weeks."],
   ["Pay savings back at your speed", "What you owe your savings is split evenly across your paychecks. Pick Slow, Medium or Fast on the Overview. It never takes more than a paycheck can spare."],
@@ -3893,7 +3915,7 @@ renderSummary = function () {
 /** Fills in anything missing (fresh start, restore, older data) so no screen breaks. */
 function ensureState() {
   S.snap ||= { on: false, balance: 0, monthly: 0, day: 0, lastDeposit: "", log: [] }; S.snap.log ||= [];
-  S.pend ||= []; S.prices ||= {}; S.deals ||= {}; S.list ||= []; S.notif ||= { recent: [] };
+  budModes(); S.pend ||= []; S.prices ||= {}; S.deals ||= {}; S.list ||= []; S.notif ||= { recent: [] };
   S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= []; S.calc.coupons ||= [];
   S.kroger ||= { id: "", secret: "", zip: "", loc: "", locName: "", token: "", exp: 0 };
   S.pay ||= {}; S.payNot ||= []; S.paySince ||= iso(today); S.payer ||= "";
