@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     private long lastClipStamp = -1;
     static final String EXTRA_INSTALL = "installUpdate";
     private int pendingInstall = 0;
-    private static final int REQ_KEYGUARD = 41, REQ_BACKUP = 42, REQ_RESTORE = 43, REQ_IMAGE = 44;
+    private static final int REQ_KEYGUARD = 41, REQ_BACKUP = 42, REQ_RESTORE = 43, REQ_IMAGE = 44, REQ_MOVE = 46;
     private FrameLayout root;
     private View lockView;
     private boolean locked = false, authing = false, ownScreen = false;
@@ -361,6 +361,13 @@ public class MainActivity extends Activity {
             js("window.__image && window.__image(" + (url == null ? "null" : JSONObject.quote(url)) + ")");
             return;
         }
+        if (req == REQ_MOVE) {
+            if (res != RESULT_OK || data == null || data.getData() == null) { js("window.__move && window.__move(null,\"cancel\")"); return; }
+            String text = null;
+            try { text = newestBackupIn(data.getData()); } catch (Exception e) { text = null; }
+            js("window.__move && window.__move(" + (text == null ? "null,\"none\"" : JSONObject.quote(text) + ",\"ok\"") + ")");
+            return;
+        }
         if (req == REQ_RESTORE) {
             String text = null;
             if (res == RESULT_OK && data != null && data.getData() != null) {
@@ -369,6 +376,21 @@ public class MainActivity extends Activity {
             }
             js("window.__restore && window.__restore(" + (text == null ? "null" : JSONObject.quote(text)) + ")");
         }
+    }
+
+    /** The newest Shadow Coin backup file in a folder the person just allowed, or null if there isn't one. */
+    private String newestBackupIn(Uri tree) throws Exception {
+        Uri kids = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
+        String id = null; long newest = -1;
+        try (android.database.Cursor c = getContentResolver().query(kids, new String[]{"document_id", "_display_name", "last_modified"}, null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                String n = c.getString(1);
+                if (n == null || !n.startsWith("ShadowCoin") || !n.contains(".json") || c.getLong(2) <= newest) continue;
+                newest = c.getLong(2); id = c.getString(0);
+            }
+        }
+        if (id == null) return null;
+        try (InputStream in = getContentResolver().openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id))) { return readAll(in); }
     }
 
     /** Loads a picked image, crops it to a centered square and returns it as a small PNG data URL. */
@@ -620,6 +642,20 @@ public class MainActivity extends Activity {
             i.addCategory(Intent.CATEGORY_OPENABLE);
             i.setType("*/*");
             runOnUiThread(() -> { try { startActivityForResult(i, REQ_RESTORE); } catch (Exception ignored) {} });
+        }
+
+        /** Moving over from another copy of the app: opens the folder picker at Downloads/ShadowCoin, where its backups are.
+         *  Once the person allows the folder, the newest backup in it is found for them (answers via window.__move(text, why)). */
+        @JavascriptInterface
+        public void movePick() {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.provider.DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents", "primary:Download/ShadowCoin"));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            runOnUiThread(() -> {
+                try { startActivityForResult(i, REQ_MOVE); }
+                catch (Exception e) { js("window.__move && window.__move(null,\"nopicker\")"); }
+            });
         }
 
         /* ---------- barcode scanner (grocery calculator). Answers via window.__scan(code or null, error) ---------- */

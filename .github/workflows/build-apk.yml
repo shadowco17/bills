@@ -101,6 +101,7 @@ jobs:
           NOTES="$(git log -1 --pretty=%B)"
           FILES="BillTrack.apk"
           [ -f previous-version.bin ] && FILES="$FILES previous-version.bin"
+          [ -f ShadowCoin-play.aab ] && FILES="$FILES ShadowCoin-play.aab"   # the Google Play file, for uploading to Play Console
           gh release create "v1.${{ github.run_number }}" $FILES --title "Shadow Coin v1.${{ github.run_number }}" --notes "$NOTES"
       - name: Put the new version on the download page
         if: github.ref == 'refs/heads/main'

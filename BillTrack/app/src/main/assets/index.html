@@ -599,6 +599,7 @@ form.add > * { min-width: 0; }
       <h2>Backup</h2>
       <p class="note">Your data lives only on this phone. Uninstalling or clearing the app wipes it, so keep a backup.</p>
       <div class="row"><button class="btn" id="bkSave" type="button" style="flex:1">Back up now</button><button class="btn ghost" id="bkRestore" type="button">Restore</button></div>
+      <button class="btn ghost" id="bkMove" type="button" hidden>I'm moving from the old app: find my backup</button>
       <div class="upd-row" id="bkAutoRow"><span>Weekly automatic backup</span><button class="check" id="bkAuto" type="button" aria-pressed="true" aria-label="Weekly automatic backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
       <p class="note" id="bkNote"></p>
       <div id="bkConfirm" hidden style="display:grid;gap:8px">
@@ -2905,7 +2906,7 @@ window.__beta = () => {
   betaNow = j; betaUI();
   if (j) window.Android.betaTold(j.id);   // seen here, so no notification needed
 };
-$("betaYes").addEventListener("click", () => { const f = betaNow.form; betaSet("form"); try { window.Android.openUrl(f); } catch (e) {} });
+$("betaYes").addEventListener("click", () => { const f = betaNow.form; betaSet("form"); try { autoBackup(true); } catch (e) {} try { window.Android.openUrl(f); } catch (e) {} });
 $("betaAgain").addEventListener("click", () => { try { window.Android.openUrl(betaNow.form); } catch (e) {} });
 $("betaDone").addEventListener("click", () => { betaSet("done"); toast("Thanks for helping!"); });
 $("betaNo").addEventListener("click", () => { betaSet("no"); toast("No problem"); });
@@ -3154,7 +3155,7 @@ function backupJson() {
 const bkName = () => `ShadowCoin-backup-${iso(today)}.json`;
 function renderBackup() {
   $("bkAuto").setAttribute("aria-pressed", S.autoBackup !== false);
-  $("bkAutoRow").hidden = !has("backupAuto");
+  $("bkAutoRow").hidden = !has("backupAuto"); $("bkMove").hidden = !has("movePick");
   const parts = [];
   if (S.lastBackup) parts.push(`Last backup ${short(new Date(S.lastBackup))}.`);
   if (has("backupAuto") && S.autoBackup !== false) parts.push(S.lastAutoBackup ? `Auto-backup ${short(new Date(S.lastAutoBackup))} to ${S.lastAutoWhere || "Downloads/ShadowCoin"}.` : "Auto-backups go to Downloads/ShadowCoin once a week.");
@@ -3178,9 +3179,40 @@ function askRestore(text) {
   if (!d || !Array.isArray(d.bills)) { toast("That file isn't a Shadow Coin backup"); return; }
   restoreData = d;
   const when = o.at ? new Date(o.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "an unknown date";
-  $("bkConfirmMsg").textContent = `Restore the backup from ${when}? It has ${d.bills.length} bill${d.bills.length === 1 ? "" : "s"} and replaces everything in the app now (your bank link stays).`;
+  const count = `${d.bills.length} bill${d.bills.length === 1 ? "" : "s"}`;
+  if (!$("setupSheet").hidden) {   // first-run setup is open: ask right there
+    $("setupTitle").textContent = "Found your backup";
+    $("setupBody").innerHTML = `<p>Your backup from <b>${when}</b> has ${count}. Bring it into this app?</p><p class="note">Your bank link isn't in backups, so link it again in Settings afterwards.</p>
+      <div class="row"><button class="btn ghost" type="button" id="suMoveNo" style="flex:1">Not now</button><button class="btn" type="button" id="suMoveYes" style="flex:2">Yes, restore it</button></div>`;
+    $("suMoveNo").addEventListener("click", () => { restoreData = null; renderSetup(); });
+    $("suMoveYes").addEventListener("click", doRestore);
+    return;
+  }
+  $("bkConfirmMsg").textContent = `Restore the backup from ${when}? It has ${count} and replaces everything in the app now (your bank link stays).`;
   $("bkConfirm").hidden = false;
 }
+function doRestore() {
+  if (!restoreData) return;
+  const keepBank = S.bank, keepTheme = S.theme;
+  S = Object.assign(restoreData, { bank: keepBank, theme: restoreData.theme ?? keepTheme, setupDone: true, seenVer: S.seenVer });
+  save();
+  toast("Backup restored");
+  setTimeout(() => location.reload(), 600);
+}
+/* Moving from another copy of the app (the APK from GitHub to the Google Play version): Android opens its folder picker
+   at Downloads/ShadowCoin, the person allows the folder, and the newest backup in it is found for them. */
+function moveStart() {
+  if (!has("movePick")) return;
+  toast("Tap Use this folder, then Allow");
+  setTimeout(() => A().movePick(), 900);
+}
+window.__move = (text, why) => {
+  if (text != null) { askRestore(text); return; }
+  if (why === "cancel") return;
+  toast(why === "none" ? "No Shadow Coin backup in that folder. Pick the backup file yourself." : "Couldn't open the folder picker. Pick the backup file yourself.");
+  if (has("restorePick")) setTimeout(() => A().restorePick(), 1600);
+};
+$("bkMove").addEventListener("click", moveStart);
 $("bkRestore").addEventListener("click", () => {
   if (has("restorePick")) { A().restorePick(); return; }
   const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".json,application/json";
@@ -3188,14 +3220,7 @@ $("bkRestore").addEventListener("click", () => {
 });
 window.__restore = text => { if (text == null) return; askRestore(text); };
 $("bkNo").addEventListener("click", () => { restoreData = null; $("bkConfirm").hidden = true; });
-$("bkYes").addEventListener("click", () => {
-  if (!restoreData) return;
-  const keepBank = S.bank, keepTheme = S.theme;
-  S = Object.assign(restoreData, { bank: keepBank, theme: restoreData.theme ?? keepTheme, setupDone: true, seenVer: S.seenVer });
-  save();
-  toast("Backup restored");
-  setTimeout(() => location.reload(), 600);
-});
+$("bkYes").addEventListener("click", doRestore);
 function autoBackup(force) {
   if (!has("backupAuto") || S.autoBackup === false || S.sample) return;
   if (!force && Date.now() - (S.lastAutoBackup || 0) < 7 * DAY) return;
@@ -3573,6 +3598,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Moving to the Google Play version", "Switching from the downloaded app to the one on Google Play? On the welcome screen, tap I'm moving from the old app. Shadow Coin opens your backup folder, finds your newest backup and brings your bills over. Back up first in Settings → Backup so it's up to date."],
   ["Push a bill to your next paycheck", "Every bill due before payday has a Push to next paycheck link. If you'd be short, or a bill is 7 days late, the Overview asks if you want to push it and tells you what you'd have left after that paycheck, or how far under you'd be. Say yes and its due and late reminders go quiet. You get one on payday to pay it. Undo it any time."],
   ["A cleaner look", "Less on each screen: tap See the math under your leftover for the full breakdown. Budgets you don't use are hidden, charts and payback dates open when you tap them, and Settings folds into sections, with SNAP and Kroger prices under Extras. The Overview, Bills and Spending tabs are now at the bottom of the screen."],
   ["Budget by paycheck or by month", "Each budget on the Spending tab has a switch. Each paycheck: type $200 and you get $200 every payday. Whole month: Shadow Coin splits the amount across your paychecks."],
@@ -3604,7 +3630,7 @@ function maybeWhatsNew() {
 /* ---------- first-run setup ---------- */
 let stepI = 0;
 const STEPS = [
-  { t: "Welcome to Shadow Coin", h: () => `<p>Shadow Coin shows what's <b>left over until payday</b> after your bills and budgets.</p><p class="note">Set it up in about a minute, or look around with sample data first.</p><button class="btn ghost" type="button" id="suSample">Look around with sample data</button>` },
+  { t: "Welcome to Shadow Coin", h: () => `<p>Shadow Coin shows what's <b>left over until payday</b> after your bills and budgets.</p><p class="note">Set it up in about a minute, or look around with sample data first.</p><button class="btn ghost" type="button" id="suSample">Look around with sample data</button>${has("movePick") ? `<button class="btn ghost" type="button" id="suMove">I'm moving from the old app</button>` : ""}` },
   { t: "Your money", h: () => `<div class="field"><label for="suBal">Balance in your checking account now</label><div class="sign-wrap"><button class="sign-btn ${S.balance < 0 ? "on" : ""}" type="button" id="suSign" aria-label="Switch between positive and negative">±</button><input id="suBal" type="number" inputmode="decimal" step="0.01" value="${S.balance || ""}" placeholder="e.g. 640.25"></div></div>
       <div class="field"><label for="suSav">Savings (optional, kept separate)</label><input id="suSav" type="number" inputmode="decimal" step="0.01" min="0" value="${S.savings || ""}" placeholder="0"></div>` },
   { t: "Your paycheck", h: () => `<div class="field"><label for="suFreq">I get paid</label><select id="suFreq"><option value="weekly">Every week</option><option value="biweekly">Every 2 weeks</option><option value="semimonthly">1st &amp; 15th</option><option value="monthly">Once a month</option></select></div>
@@ -3627,6 +3653,7 @@ function renderSetup() {
   if (stepI === 2) { $("suFreq").value = S.payFreq || "biweekly"; const f = () => $("suAnchorF").hidden = $("suFreq").value === "semimonthly"; f(); $("suFreq").addEventListener("change", f); }
   if (stepI === 1) $("suSign").addEventListener("click", e => { const i = $("suBal"); i.value = num(-num(i.value)) || ""; e.currentTarget.classList.toggle("on", num(i.value) < 0); });
   if (stepI === 0) $("suSample").addEventListener("click", () => { S.setupDone = true; save(); closeSheet("setupSheet"); toast("Sample data loaded. Clear it in Settings when you're ready."); });
+  if (stepI === 0 && $("suMove")) $("suMove").addEventListener("click", moveStart);
 }
 function setupSave() {
   if (stepI === 1) { S.balance = num($("suBal").value); S.savings = num($("suSav").value); }
