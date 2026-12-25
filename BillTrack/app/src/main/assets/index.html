@@ -222,6 +222,9 @@ form.add > * { min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .pay-top .hop, .pay-top .nod { animation: none; } }
 .pv { display: grid; gap: 6px; font-size: 14px; }
 .pv > div { display: flex; justify-content: space-between; gap: 10px; }
+.late-warn { padding: 9px 11px; border-radius: 10px; font-size: 13.5px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, var(--surface)); }
+.late-warn.ok { border-color: color-mix(in srgb, var(--teal) 45%, transparent); background: color-mix(in srgb, var(--teal) 8%, var(--surface)); }
+.late-warn.bad { border-color: color-mix(in srgb, var(--bad) 50%, transparent); background: color-mix(in srgb, var(--bad) 9%, var(--surface)); }
 .pv .was { color: var(--muted); text-decoration: line-through; margin-right: 6px; }
 .plan-tbl { display: grid; gap: 4px; font-size: 13px; }
 .plan-tbl > div { display: flex; justify-content: space-between; color: var(--muted); }
@@ -319,6 +322,11 @@ form.add > * { min-width: 0; }
     <div id="coverMsg"></div>
     <div class="row" id="coverAskRow"><button class="btn ghost sm" id="coverHide" type="button">Not now</button><button class="btn sm" id="coverOpen" type="button">Preview using savings</button></div>
     <div class="row" id="coverDoneRow" hidden><button class="btn ghost sm" id="coverUndo" type="button">Undo</button><button class="btn sm" id="coverMoved" type="button">I moved it</button></div>
+  </div>
+
+  <div class="cover-card" id="lateCard" hidden role="status">
+    <div id="lateMsg"></div>
+    <div class="row"><button class="btn ghost sm" id="lateHide" type="button">Not now</button><button class="btn ghost sm" id="lateOpen" type="button">Details</button><button class="btn sm" id="lateYes" type="button">Yes</button></div>
   </div>
 
   <div class="cover-card" id="planUseCard" hidden role="status">
@@ -763,6 +771,18 @@ form.add > * { min-width: 0; }
   </div>
 </div>
 
+<!-- Pay a bill late, after payday -->
+<div class="sheet" id="lateSheet" hidden role="dialog" aria-modal="true" aria-labelledby="lateTitle">
+  <div class="sheet-back" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="lateTitle">Push to next paycheck</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+    <div class="pv" id="latePv"></div>
+    <div id="lateWarn" style="display:grid;gap:8px"></div>
+    <p class="note" id="lateNote"></p>
+    <div class="row"><button class="btn ghost" type="button" data-close style="flex:1">Cancel</button><button class="btn" id="lateGo" type="button" style="flex:2">Push it</button></div>
+  </div>
+</div>
+
 <!-- Use money set aside for a planned buy -->
 <div class="sheet" id="planUseSheet" hidden role="dialog" aria-modal="true" aria-labelledby="planUseTitle">
   <div class="sheet-back" data-close></div>
@@ -901,7 +921,7 @@ const nextOcc = (b, from) => occsBetween(b, from, addDays(from, 800))[0] || null
 const isPaidK = (b, k) => (b.paid || []).includes(k);
 function itemFor(b, k, d) {
   const cur = b.cur && b.cur.k === k ? b.cur.amount : b.amts?.[k] ?? null;
-  return { b, k, due: d, paid: isPaidK(b, k), cur, amt: cur ?? b.amount };
+  return { b, k, due: d, paid: isPaidK(b, k), cur, amt: cur ?? b.amount, late: (b.late && b.late[k]) || "" };   // late: the payday this payment was pushed to
 }
 // set one payment's real amount, and keep the amounts already set for other payments
 function setCur(b, k, amount) {
@@ -1011,7 +1031,8 @@ function widgetData() {
   const M = money(), np = nextPayday(), bills = [];
   S.bills.forEach(b => occsBetween(b, addDays(today, -60), addDays(today, 14)).forEach(o => {
     if (isPaidK(b, o.k)) return;
-    bills.push({ name: b.name, amt: fmt(itemFor(b, o.k, o.d).amt), due: iso(o.d) });
+    const it = itemFor(b, o.k, o.d);
+    bills.push({ name: b.name, amt: fmt(it.amt), due: isPushed(it) && it.late > iso(o.d) ? it.late : iso(o.d) });
   }));
   bills.sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
   return { left: fmt(M.left), neg: M.left < 0, payday: np && !payState().waiting ? iso(np) : "", bills: bills.slice(0, 20), at: Date.now() };
@@ -1080,8 +1101,22 @@ freshMonth = monthRollover();
 /* ---------- money math ---------- */
 function counted(it) {
   if (it.paid) return false;
+  if (it.late) return payArrived(it.late);   // pushed to a paycheck: it doesn't come out of today's money, it's due the day that paycheck lands
   const pd = nextPayday();
   return !pd || it.due < pd;
+}
+/* ---------- pay a bill late, after payday ----------
+   b.late = { k: "the scheduled payday this payment waits for" }. A pushed payment isn't taken out of the money on hand;
+   it becomes due the day that paycheck lands. */
+const isPushed = it => !!it.late && !it.paid && !payArrived(it.late);
+const lateWhen = key => { const ps = payState(); return ps.waiting && iso(ps.last) === key ? "when paid" : short(parse(key)); };
+/** The paycheck a payment could wait for: { key: its scheduled date, when: the day it should land, days: how late the bill would be }, or null */
+function lateOffer(it) {
+  if (it.paid || it.late || !counted(it)) return null;
+  const ps = payState(), pay = ps.waiting ? ps.last : ps.next;
+  if (!pay) return null;
+  const when = ps.waiting ? addDays(today, 1) : pay, days = Math.round((when - it.due) / DAY);
+  return days >= 1 ? { key: iso(pay), when, days } : null;
 }
 function planInfo(p) {
   if (p.mode === "now" || !p.due) return { reserved: p.amount, chunks: 1, chunk: p.amount, done: 1, thisPay: p.amount };
@@ -1164,9 +1199,15 @@ function buildReminders() {
   const [hh, mm] = (S.remindTime || "09:00").split(":").map(Number);
   const from = new Date().setHours(0, 0, 0, 0), out = [];   // today's earlier ones too, so the phone can show one that got held up
   const at = d => { const x = new Date(d); x.setHours(hh, mm, 0, 0); return x.getTime(); };
-  S.bills.forEach(b => occsBetween(b, addDays(today, -8), addDays(today, 95)).forEach(o => {
+  S.bills.forEach(b => occsBetween(b, addDays(today, -70), addDays(today, 95)).forEach(o => {   // far enough back to still see a bill pushed to payday
     if (isPaidK(b, o.k)) return;
     const it = itemFor(b, o.k, o.d);
+    if (it.late) {   // pushed to a paycheck: no due or late reminders, only "pay it" on payday and a nudge 3 days later if it's still unpaid
+      const pd = parse(it.late), text = `${fmt(it.amt)} was due ${short(o.d)}. You pushed it to this paycheck.`;
+      if (at(pd) >= from) out.push({ at: at(pd), title: `Payday: pay ${b.name} today`, text });
+      if (!isPushed(it) && at(addDays(pd, 3)) >= from) out.push({ at: at(addDays(pd, 3)), title: `${b.name} still isn't paid`, text });
+      return;
+    }
     [[7, `${b.name} due in 7 days`, "due"], [3, `${b.name} due in 3 days`, "due"], [0, `${b.name} is due today`, "due"], [-7, `${b.name}: You're 7 days late!`, "was due"]]
       .forEach(([off, title, verb]) => { const t = at(addDays(o.d, -off)); if (t >= from) out.push({ at: t, title, text: `${fmt(it.amt)} ${verb} ${short(o.d)}` }); });
   }));
@@ -1476,13 +1517,17 @@ const curOpen = new Set();   // bills whose "this month's amount" box is showing
 function billRow(it, editable) {
   const b = it.b, d = it.due, days = Math.round((d - today)/DAY);
   let cls = "", chip = "";
+  const pushed = isPushed(it), offer = pushed ? null : lateOffer(it);
   if (it.paid) { cls = "paid"; chip = '<span class="chip ok">Paid</span>'; }
+  else if (pushed) { cls = "soon"; chip = `<span class="chip warn">Pushed · pay ${lateWhen(it.late)}</span>`; }
   else if (days < 0) { cls = "overdue"; chip = `<span class="chip bad">${-days}d late</span>`; }
   else if (days <= 3) { cls = "soon"; chip = `<span class="chip warn">${days === 0 ? "Today" : "in " + days + "d"}</span>`; }
   const curKey = b.id + "|" + it.k, curCan = editable && (b.unit === "month" || b.pattern === "days") && !it.paid, curShow = curCan && (it.cur != null || curOpen.has(curKey));
   let meta = `Due ${short(d)} · ${counterText(b, it.k)}`;
   if (curCan && !curShow) meta += `<br><button type="button" class="linkish" style="padding-left:0" data-curopen="${curKey}">Change this month's amount</button>`;
   if (it.cur != null && Math.abs(it.cur - b.amount) >= 0.005) meta += ` · usual ${fmt(b.amount)}`;
+  if (pushed) meta += `<br><button type="button" class="linkish" style="padding-left:0" data-lateundo="${curKey}">Undo push</button>`;
+  else if (offer) meta += `<br><button type="button" class="linkish" style="padding-left:0" data-late="${curKey}">${payState().waiting ? "Push to my paycheck" : `Push to next paycheck (${short(offer.when)})`}</button>`;
   const how = it.paid ? howText(b, it.k) : "";
   if (how) meta += `<br><span style="color:var(${/hasn't/.test(how) ? "--warn" : "--teal"})">${how}</span>`;
   let extra = "";
@@ -1620,7 +1665,9 @@ function renderSummary() {
 function renderLists() {
   const items = viewItems().sort((a,b)=> (a.paid-b.paid) || (a.due-b.due));
   const up = items.filter(counted);
-  $("upcoming").innerHTML = up.length ? up.map(it => billRow(it, false)).join("") : '<div class="empty">Nothing due before payday.</div>';
+  const held = items.filter(isPushed);   // pushed to the next paycheck: shown, but not counted
+  $("upcoming").innerHTML = (up.length ? up.map(it => billRow(it, false)).join("") : `<div class="empty">Nothing ${held.length ? "else " : ""}due before payday.</div>`)
+    + (held.length ? `<div class="split" style="padding-top:6px"><span>Pushed to next paycheck (not counted yet)</span><span class="num">${fmt(held.reduce((a, it) => a + it.amt, 0))}</span></div>` + held.map(it => billRow(it, false)).join("") : "");
   const shown = new Set(items.map(it => it.b.id));
   const laterRows = S.bills.filter(b => !shown.has(b.id)).map(b => {
     const n = nextOcc(b, today);
@@ -1819,7 +1866,7 @@ function paycheckIn({ amt, text, name, date, by, bal, logged }) {
 function settlePay(k, rec) {
   S.pay[k] = { balWas: S.balance, ...rec };
   learnPayday();
-  S.coverAns = null; S.planAns = null;               // new pay period: an old answer about savings no longer fits
+  S.coverAns = null; S.planAns = null; S.lateAns = null;               // new pay period: an old answer about savings no longer fits
   if (S.cover) S.cover.until = iso(today);
   if (S.planUse) S.planUse.until = iso(today);
 }
@@ -2532,6 +2579,7 @@ $("billForm").addEventListener("submit", e => {
     const b = S.bills.find(x => x.id === editId), fresh = makeBill(spec);
     if (patKept()) { Object.assign(b, { name: fresh.name, amount: fresh.amount, count: fresh.count, match: fresh.match }); closeSheet("billSheet"); commit("Bill updated"); return; }
     delete b.nth; delete b.wd; delete b.pattern; b.learnK = editK - 1;
+    const dueWas = iso(occDate(b, editK));
     // keep payment numbering: move the schedule so payment #editK lands on the chosen date
     const k0 = fresh.unit === "once" ? 0 : editK;
     Object.assign(b, { name: fresh.name, amount: fresh.amount, repeat: r, unit: fresh.unit, every: fresh.every, count: fresh.count, day: d.getDate(), match: fresh.match });
@@ -2539,6 +2587,7 @@ $("billForm").addEventListener("submit", e => {
     else if (b.unit === "month") b.first = iso(new Date(d.getFullYear(), d.getMonth() - k0 * b.every, 1));
     else b.first = iso(d);
     if (b.cur && b.cur.k !== k0) b.cur = null;
+    if (b.late && iso(occDate(b, k0)) !== dueWas) delete b.late;   // the due date moved, so "pay late" no longer fits
     closeSheet("billSheet"); commit("Bill updated");
   } else {
     const b = makeBill(spec);
@@ -3464,7 +3513,7 @@ function renderCal() {
   let html = ["S", "M", "T", "W", "T", "F", "S"].map(d => `<div class="dow">${d}</div>`).join("");
   for (let d = new Date(start); d <= end; d = addDays(d, 1)) {
     const k = iso(d), list = items[k] || [];
-    const dots = list.slice(0, 4).map(it => { const days = Math.round((it.due - today) / DAY); return `<i class="${it.paid ? "done" : days < 0 ? "late" : days <= 3 ? "soon" : ""}"></i>`; }).join("");
+    const dots = list.slice(0, 4).map(it => { const days = Math.round((it.due - today) / DAY); return `<i class="${it.paid ? "done" : isPushed(it) ? "soon" : days < 0 ? "late" : days <= 3 ? "soon" : ""}"></i>`; }).join("");
     const cls = [d < ms || d > me ? "out" : "", k === iso(today) ? "today" : "", k === calSel ? "sel" : "", isPayday(d) ? "pay" : ""].join(" ");
     html += `<button type="button" class="${cls}" data-day="${k}" aria-label="${d.toLocaleDateString("en-US", { month: "long", day: "numeric" })}${list.length ? ", " + list.length + " bill" + (list.length > 1 ? "s" : "") : ""}${isPayday(d) ? ", payday" : ""}">${d.getDate()}<span class="dots">${dots}</span></button>`;
   }
@@ -3524,6 +3573,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Push a bill to your next paycheck", "Every bill due before payday has a Push to next paycheck link. If you'd be short, or a bill is 7 days late, the Overview asks if you want to push it and tells you what you'd have left after that paycheck, or how far under you'd be. Say yes and its due and late reminders go quiet. You get one on payday to pay it. Undo it any time."],
   ["A cleaner look", "Less on each screen: tap See the math under your leftover for the full breakdown. Budgets you don't use are hidden, charts and payback dates open when you tap them, and Settings folds into sections, with SNAP and Kroger prices under Extras. The Overview, Bills and Spending tabs are now at the bottom of the screen."],
   ["Budget by paycheck or by month", "Each budget on the Spending tab has a switch. Each paycheck: type $200 and you get $200 every payday. Whole month: Shadow Coin splits the amount across your paychecks."],
   ["Chime alerts count right away", "With your bank linked, purchases and deposits from Chime alerts change your balance and budgets as soon as they come in. When the bank catches up, it confirms them without counting them twice."],
@@ -3968,6 +4018,119 @@ window.__back = () => {
   $("tab-overview").click(); window.scrollTo(0, 0); return true;
 };
 
+/* ---------- pay a bill late, after payday: the preview, the Overview card and the setting ---------- */
+const findItem = key => { const [id, ks] = key.split("|"), b = S.bills.find(x => x.id === id); return b ? itemFor(b, +ks, occDate(b, +ks)) : null; };
+/** One paycheck's share of the three budgets, the way the leftover counts them */
+function budgetsPerPay() {
+  const share = id => { const b = { gBudget: S.groceryBudget, gasBudget: S.gasBudget, eatBudget: S.eatBudget }[id] || 0; return budMode(id) === "month" ? perPay(b) : b; };
+  const g = share("gBudget"), snap = snapOn() ? Math.min(g, Math.max(0, S.snap.balance)) : 0;
+  return r2(g - snap + share("gasBudget") + share("eatBudget"));
+}
+/** What pushing this payment does: to today's leftover, to the paycheck it moves to, and to next month. Nothing is saved. */
+function lateLook(it, o) {
+  const b = it.b, before = money().left;
+  (b.late ||= {})[it.k] = o.key;                       // try it on, measure, then take it back off below
+  let L;
+  try {
+    const after = money().left, pay = parse(o.key);
+    let end = null; for (let j = 1; j <= 62 && !end; j++) if (isPayday(addDays(pay, j))) end = addDays(pay, j - 1);
+    end ||= addDays(pay, 13);
+    // everything unpaid that today's money doesn't cover and that falls before the payday after that one
+    const rows = S.bills.flatMap(x => occsBetween(x, addDays(today, -60), end).map(q => itemFor(x, q.k, q.d))).filter(x => !x.paid && !counted(x));
+    const bills = r2(rows.reduce((a, x) => a + x.amt, 0)), budgets = budgetsPerPay();
+    const plans = r2(S.plans.reduce((a, p) => { if (p.mode === "now" || !p.due) return a; const i = planInfo(p); return a + (i.done < i.chunks ? i.chunk : 0); }, 0));
+    const payback = r2(paybackOpen().filter(x => x.date === o.key).reduce((a, x) => a + x.amt, 0));
+    const pay$ = S.payAmt || 0, left = r2(after + pay$ - bills - budgets - plans - payback);
+    const twin = rows.find(x => x.b === b && x.k !== it.k);   // the same bill's next payment lands in that paycheck too
+    L = { before, after, pay, end, bills, budgets, plans, payback, pay$, left, twin, twins: rows.filter(x => x.b === b && x.k !== it.k).length, count: rows.length, month: null };
+    if (monthKey(o.when) !== monthKey(it.due)) {       // it crosses into another month: does that month still add up?
+      const m = monthKey(o.when), [ms, me] = monthBounds(m), usual = r2(billsTotal(m));
+      const carried = r2(S.bills.flatMap(x => occsBetween(x, addDays(ms, -60), addDays(ms, -1)).map(q => itemFor(x, q.k, q.d))).filter(isPushed).reduce((a, x) => a + x.amt, 0));
+      const n = countPaydays(addDays(ms, -1), me);
+      const bud = r2([["gBudget", S.groceryBudget], ["gasBudget", S.gasBudget], ["eatBudget", S.eatBudget]].reduce((a, [id, v]) => a + (budMode(id) === "month" ? v || 0 : (v || 0) * n), 0));
+      L.month = { name: ms.toLocaleDateString("en-US", { month: "long" }), usual, bills: r2(usual + carried), bud, n, income: r2(n * pay$), over: pay$ ? r2(usual + carried + bud - n * pay$) : 0 };
+    }
+  } finally { delete b.late[it.k]; if (!Object.keys(b.late).length) delete b.late; }
+  return L;
+}
+let lateKey = null;
+function openLate(key) {
+  const it = findItem(key), o = it && lateOffer(it);
+  if (!o) { render(); return; }
+  lateKey = key;
+  const L = lateLook(it, o), b = it.b, waiting = payState().waiting, payName = waiting ? "your paycheck" : `the ${short(L.pay)} paycheck`;
+  $("lateTitle").textContent = `Push ${b.name} to ${waiting ? "your paycheck" : "next paycheck"}?`;
+  $("latePv").innerHTML = `
+    <div><span>${esc(b.name)}</span><span class="num"><b>${fmt(it.amt)}</b></span></div>
+    <div><span>Pay it</span><span class="num"><span class="was">${short(it.due)}</span><b>${waiting ? "when your paycheck lands" : short(o.when)}</b></span></div>
+    <div><span>That's</span><span class="num"><b>${o.days} day${o.days === 1 ? "" : "s"} late${waiting ? " or more" : ""}</b></span></div>
+    <div><span>Left over until payday</span><span class="num"><span class="was">${fmt(L.before)}</span><b class="${L.after >= -0.004 ? "pos" : "neg"}">${fmt(L.after)}</b></span></div>
+    ${L.pay$ ? `<div><span>Left after ${payName}, until ${short(addDays(L.end, 1))}</span><span class="num"><b class="${L.left >= -0.004 ? "pos" : "neg"}">${fmt(L.left)}</b></span></div>` : ""}
+    <div class="sub" style="color:var(--muted);font-size:13px"><span>${L.count} bill${L.count === 1 ? "" : "s"} from that paycheck${L.budgets ? ", plus budgets" : ""}${L.plans ? ", planned buys" : ""}${L.payback ? ", savings payback" : ""}</span><span class="num">−${fmt(L.bills + L.budgets + L.plans + L.payback)}</span></div>`;
+  const warn = [];
+  if (L.after < -0.004) warn.push(["bad", `You'd still be <b class="num">${fmt(-L.after)}</b> short before payday.`]);
+  if (L.pay$ && L.left < -0.004) warn.push(["bad", `If you pay this with ${waiting ? "your paycheck" : "your next paycheck"}, you'll be <b class="num">${fmt(L.left)}</b>. That paycheck already has ${fmt(r2(L.bills - it.amt + L.budgets + L.plans + L.payback))} to cover before ${esc(b.name)} is added.`]);
+  else if (L.pay$ && L.before < -0.004 && L.after >= -0.004) warn.push(["ok", `If you pay this with ${waiting ? "your paycheck" : "your next paycheck"}, you stay positive: <b class="num">${fmt(L.left)}</b> left after it.`]);
+  if (L.month && L.month.over > 0.004) warn.push(["bad", `This pushes you over in ${L.month.name}: <b class="num">${fmt(L.month.bills + L.month.bud)}</b> going out (bills${L.month.bud ? " and budgets" : ""}) with <b class="num">${fmt(L.month.income)}</b> coming in from ${L.month.n} paycheck${L.month.n === 1 ? "" : "s"}. That's <b class="num">${fmt(L.month.over)}</b> over.`]);
+  else if (L.month) warn.push(["", `This lands in ${L.month.name}, so ${L.month.name}'s bills go from <b class="num">${fmt(L.month.bills - it.amt)}</b> to <b class="num">${fmt(L.month.bills)}</b>.${L.pay$ ? "" : " Add your paycheck amount in Settings and Shadow Coin can tell you if that's too much."}`]);
+  if (L.twin) warn.push(["", `${esc(b.name)} also has ${L.twins === 1 ? "its next payment" : L.twins + " more payments"} coming out of that paycheck (${L.twins === 1 ? "" : "next: "}${fmt(L.twin.amt)}, due ${short(L.twin.due)}).`]);
+  $("lateWarn").innerHTML = warn.map(([c, t]) => `<div class="late-warn ${c}">${t}</div>`).join("");
+  $("lateNote").textContent = `Its due and late reminders go quiet, and you get one on payday to pay it. Shadow Coin doesn't know ${b.name}'s late fee or shutoff rules, so check those. You can undo this any time.`;
+  $("lateGo").textContent = warn.some(w => w[0] === "bad") ? "Push it anyway" : "Yes, push it";
+  openSheet("lateSheet");
+}
+function pushLate(key) {
+  const it = key && findItem(key), o = it && lateOffer(it);
+  if (!o) { render(); return; }
+  (it.b.late ||= {})[it.k] = o.key;
+  commit(`${it.b.name} pushed to ${payState().waiting ? "your paycheck" : "payday, " + short(o.when)}`);
+}
+$("lateGo").addEventListener("click", () => { closeSheet("lateSheet"); pushLate(lateKey); });
+$("lateYes").addEventListener("click", e => pushLate(e.target.dataset.key));
+document.addEventListener("click", e => {
+  const l = e.target.closest("[data-late]"); if (l) { openLate(l.dataset.late); return; }
+  const u = e.target.closest("[data-lateundo]"); if (!u) return;
+  const it = findItem(u.dataset.lateundo); if (!it || !it.b.late) return;
+  delete it.b.late[it.k]; if (!Object.keys(it.b.late).length) delete it.b.late;
+  commit(`${it.b.name} is back on its due date, reminders are on again`);
+});
+/** Short before payday? Point at the bill that fixes it with the fewest days late. */
+function lateSuggest(short_) {
+  const c = viewItems().map(it => ({ it, o: lateOffer(it) })).filter(x => x.o);
+  if (!c.length) return null;
+  const fits = c.filter(x => x.it.amt >= short_ - 0.004).sort((a, b) => a.o.days - b.o.days || a.it.amt - b.it.amt);
+  return fits[0] || c.sort((a, b) => b.it.amt - a.it.amt)[0];
+}
+/** The card shows when you'd be short before payday, and for any bill that's 7 days late. "Not now" lasts until payday. */
+let lateShown = null;
+function renderLate() {
+  const short_ = shortfall(), ans = S.lateAns && iso(today) < S.lateAns.until ? S.lateAns : null, skip = (ans && ans.skip) || {};
+  let pick = null, why = "";
+  if (short_ > 0 && !(ans && ans.short != null && short_ <= ans.short + 1)) { pick = lateSuggest(short_); why = "short"; }
+  if (!pick) {
+    pick = viewItems().filter(it => !it.paid && Math.round((today - it.due) / DAY) >= 7 && !skip[it.b.id + "|" + it.k]).map(it => ({ it, o: lateOffer(it) })).filter(x => x.o).sort((a, b) => a.it.due - b.it.due)[0] || null;
+    why = "late";
+  }
+  const show = !!pick && !S.cover;
+  $("lateCard").hidden = !show; lateShown = show ? { key: pick.it.b.id + "|" + pick.it.k, why } : null;
+  if (!show) return;
+  const { it, o } = pick, L = lateLook(it, o), waiting = payState().waiting, pd = waiting ? "when your paycheck lands" : `on payday, ${short(o.when)}`;
+  const lead = why === "short" ? `You'll be <b class="num" style="color:var(--bad)">${fmt(-short_)}</b> before payday.` : `<b>${esc(it.b.name)}</b> is ${Math.round((today - it.due) / DAY)} days late.`;
+  const bill = `<b>${esc(it.b.name)}</b> (${fmt(it.amt)}, due ${short(it.due)})`;
+  const bad = (L.pay$ && L.left < -0.004) || (why === "short" && L.after < -0.004);
+  const then = !L.pay$ ? (L.after < -0.004 ? ` You'd still be ${fmt(L.after)} until then.` : "")
+    : L.left < -0.004 ? ` But if you pay this with your next paycheck, you'll be <b class="num" style="color:var(--bad)">${fmt(L.left)}</b>.`
+    : ` You'd ${L.after < -0.004 ? `still be ${fmt(L.after)} until then, and have` : "be positive, with"} <b class="num" style="color:var(--teal)">${fmt(L.left)}</b> left after that paycheck.`;
+  $("lateMsg").innerHTML = `${lead} Push ${why === "short" ? bill : "it"} to your next paycheck and pay it ${pd}?${then}${L.month && L.month.over > 0.004 ? ` It also puts ${L.month.name} ${fmt(L.month.over)} over.` : ""}`;
+  $("lateYes").dataset.key = $("lateOpen").dataset.late = lateShown.key;
+  $("lateYes").textContent = bad ? "Push it anyway" : "Yes";
+}
+$("lateHide").addEventListener("click", () => {
+  const ans = S.lateAns && iso(today) < S.lateAns.until ? S.lateAns : {};
+  S.lateAns = { until: coverUntil(), short: lateShown && lateShown.why === "short" ? shortfall() : ans.short ?? null, skip: { ...(ans.skip || {}), ...(lateShown && lateShown.why === "late" ? { [lateShown.key]: true } : {}) } };
+  save(); renderLate();
+});
+
 /* ---------- hook the new pieces into the app's render ---------- */
 const _renderSummary = renderSummary;
 renderSummary = function () {
@@ -3979,8 +4142,10 @@ renderSummary = function () {
   if (M.fromSav) $("math").insertAdjacentHTML("beforeend", `<div><span>From savings (waiting on transfer)</span><span class="num">+${fmt(M.fromSav)}</span></div>`);
   if (M.fromPlan) $("math").insertAdjacentHTML("beforeend", `<div><span>From planned buy money (waiting on transfer)</span><span class="num">+${fmt(M.fromPlan)}</span></div>`);
   if (M.payback) $("math").insertAdjacentHTML("beforeend", `<div><span>Paying savings back <button type="button" id="pbJump" style="background:none;border:0;padding:4px 6px;color:var(--teal);font:600 13px var(--f-body);cursor:pointer">${PB_SPEEDS[pbSpeed()][0]} · change</button></span><span class="num">−${fmt(M.payback)}</span></div>`);
+  const held = r2(M.items.filter(isPushed).reduce((a, it) => a + it.amt, 0));
+  if (held) $("math").insertAdjacentHTML("beforeend", `<div class="sub"><span>Pushed to next paycheck (not counted)</span><span class="num" style="color:var(--muted)">${fmt(held)}</span></div>`);
   if (S.savings > 0.004) $("math").insertAdjacentHTML("beforeend", `<div class="sub"><span>Savings (kept separate)</span><span class="num" style="color:var(--muted)">${fmt(S.savings)}</span></div>`);
-  renderCover();
+  renderCover(); renderLate();
 };
 /** Fills in anything missing (fresh start, restore, older data) so no screen breaks. */
 function ensureState() {
@@ -3989,6 +4154,8 @@ function ensureState() {
   S.calc ||= { state: "", food: 0, other: 0, store: "", items: [] }; S.calc.items ||= []; S.calc.coupons ||= [];
   S.kroger ||= { id: "", secret: "", zip: "", loc: "", locName: "", token: "", exp: 0 };
   S.pay ||= {}; S.payNot ||= []; S.paySince ||= iso(today); S.payer ||= "";
+  delete S.lateDays; S.lateAns ??= null;
+  S.bills.forEach(b => { if (!b.late) return; Object.keys(b.late).forEach(k => { if (isPaidK(b, +k)) delete b.late[k]; }); if (!Object.keys(b.late).length) delete b.late; });
   S.savings ??= 0; S.payback ??= null; S.cover ??= null; S.planUse ??= null; S.planAns ??= null; S.early ||= []; S.billAlerts ??= false; S.billLinks ||= {}; S.billAsk ||= []; S.billSeen ||= [];
 }
 const _render = render;
