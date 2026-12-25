@@ -340,13 +340,23 @@ form.add > * { min-width: 0; }
       <b style="font-size:16px">Help get Shadow Coin on Google Play</b>
       <div>Google wants at least 12 people to test it for 14 days first. To join, you need:</div>
       <ul style="margin:0;padding-left:20px"><li>An Android phone</li><li>The Gmail you use for the Play Store</li><li>To keep the app installed for 14 days</li></ul>
-      <p class="note">"I'm in" opens a short Google Form in your browser. Only shadow, who makes this app, sees your answers. Your Gmail is only used to invite you. It never asks for a password or any payment.</p>
+      <p class="note" id="betaNote">"I'm in" opens a short Google Form in your browser. Only shadow, who makes this app, sees your answers. Your Gmail is only used to invite you. It never asks for a password or any payment.</p>
       <div class="row"><button class="btn ghost" id="betaNo" type="button">No thanks</button><button class="btn" id="betaYes" type="button">I'm in</button></div>
     </div>
     <div id="betaThanks" hidden style="display:grid;gap:8px">
-      <b style="font-size:16px">Thanks! Did you send the form?</b>
-      <div>Your invite comes later, once testing opens.</div>
+      <b style="font-size:16px" id="betaThanksT">Thanks! Did you send the form?</b>
+      <div id="betaThanksB">Your invite comes later, once testing opens.</div>
       <div class="row"><button class="btn ghost" id="betaAgain" type="button">Open form again</button><button class="btn" id="betaDone" type="button">Sent it</button></div>
+    </div>
+    <div id="betaWait" hidden style="display:grid;gap:8px">
+      <b style="font-size:16px">You're on the tester list</b>
+      <div>The Google Play link shows up right here once Google approves the test. Nothing else to do until then.</div>
+    </div>
+    <div id="betaPlay" hidden style="display:grid;gap:8px">
+      <b style="font-size:16px">The Google Play test is open</b>
+      <div>Last step: get Shadow Coin from Google Play and keep it for 14 days.</div>
+      <ol style="margin:0;padding-left:20px"><li>Tap Open Google Play, then Become a tester. That also backs up your bills to Download/ShadowCoin.</li><li>Uninstall this downloaded app.</li><li>Install it from Google Play and tap I'm moving from the old app.</li></ol>
+      <div class="row"><button class="btn ghost" id="betaPlayDone" type="button">I switched</button><button class="btn" id="betaPlayOpen" type="button">Open Google Play</button></div>
     </div>
   </div>
 
@@ -2893,7 +2903,14 @@ let betaNow = null;
 function betaUI() {
   const st = betaNow && !betaNow.preview && S.beta && S.beta.id === betaNow.id ? S.beta.state : betaNow && betaNow.state;
   $("betaCard").hidden = !betaNow || st === "done" || st === "no";
-  $("betaAsk").hidden = st === "form"; $("betaThanks").hidden = st !== "form";
+  const g = !!(betaNow && betaNow.group), play = g && !!betaNow.play;   // group: testers join a Google Group themselves; play: the Play link, once the test is approved
+  $("betaAsk").hidden = !!st; $("betaThanks").hidden = st !== "form";
+  $("betaWait").hidden = !(st === "joined" && !play); $("betaPlay").hidden = !(st === "joined" && play);
+  $("betaNote").textContent = g ? "\"I'm in\" opens the Shadow Coin tester group in your browser. Tap Join group with the Gmail you use for the Play Store. That is what lets Google Play give you the test version. It never asks for a password or any payment."
+    : "\"I'm in\" opens a short Google Form in your browser. Only shadow, who makes this app, sees your answers. Your Gmail is only used to invite you. It never asks for a password or any payment.";
+  $("betaThanksT").textContent = g ? "Thanks! Did you join the group?" : "Thanks! Did you send the form?";
+  $("betaThanksB").textContent = g ? "Tap Join group on that page, using the Gmail you use for the Play Store." : "Your invite comes later, once testing opens.";
+  $("betaAgain").textContent = g ? "Open group again" : "Open form again"; $("betaDone").textContent = g ? "I joined" : "Sent it";
 }
 function betaSet(state) {
   if (betaNow.preview) betaNow.state = state;
@@ -2906,9 +2923,11 @@ window.__beta = () => {
   betaNow = j; betaUI();
   if (j) window.Android.betaTold(j.id);   // seen here, so no notification needed
 };
-$("betaYes").addEventListener("click", () => { const f = betaNow.form; betaSet("form"); try { autoBackup(true); } catch (e) {} try { window.Android.openUrl(f); } catch (e) {} });
-$("betaAgain").addEventListener("click", () => { try { window.Android.openUrl(betaNow.form); } catch (e) {} });
-$("betaDone").addEventListener("click", () => { betaSet("done"); toast("Thanks for helping!"); });
+$("betaYes").addEventListener("click", () => { const f = betaNow.group || betaNow.form; betaSet("form"); try { autoBackup(true); } catch (e) {} try { window.Android.openUrl(f); } catch (e) {} });
+$("betaAgain").addEventListener("click", () => { try { window.Android.openUrl(betaNow.group || betaNow.form); } catch (e) {} });
+$("betaDone").addEventListener("click", () => { if (betaNow.group) { betaSet("joined"); toast("You're on the list"); } else { betaSet("done"); toast("Thanks for helping!"); } });
+$("betaPlayOpen").addEventListener("click", () => { try { autoBackup(true); } catch (e) {} try { window.Android.openUrl(betaNow.play); } catch (e) {} });
+$("betaPlayDone").addEventListener("click", () => { betaSet("done"); toast("Thanks for helping!"); });
 $("betaNo").addEventListener("click", () => { betaSet("no"); toast("No problem"); });
 if (has2("betaCheck") && canUpdate()) { window.__beta(); window.Android.betaCheck(); }
 
@@ -3598,6 +3617,7 @@ $("billForm").addEventListener("submit", () => {
 
 /* ---------- what's new (shown once after updating) ---------- */
 const WHATS_NEW = [
+  ["Joining the Google Play test is quicker", "Tap I'm in on the Overview and it opens the Shadow Coin tester group. Join it with the Gmail you use for the Play Store and you're on the list, with no form to fill in. The Google Play link shows up in the same spot once Google approves the test."],
   ["Moving to the Google Play version", "Switching from the downloaded app to the one on Google Play? On the welcome screen, tap I'm moving from the old app. Shadow Coin opens your backup folder, finds your newest backup and brings your bills over. Back up first in Settings → Backup so it's up to date."],
   ["Push a bill to your next paycheck", "Every bill due before payday has a Push to next paycheck link. If you'd be short, or a bill is 7 days late, the Overview asks if you want to push it and tells you what you'd have left after that paycheck, or how far under you'd be. Say yes and its due and late reminders go quiet. You get one on payday to pay it. Undo it any time."],
   ["A cleaner look", "Less on each screen: tap See the math under your leftover for the full breakdown. Budgets you don't use are hidden, charts and payback dates open when you tap them, and Settings folds into sections, with SNAP and Kroger prices under Extras. The Overview, Bills and Spending tabs are now at the bottom of the screen."],

@@ -13,6 +13,7 @@ import java.net.URL;
 /**
  * Invite to the Google Play closed test. Off until beta.json on the download page says {"on": true, "id": "...", "form": "..."}.
  * Only reads that file; answers go to the Google Form the person opens themselves.
+ * With "group" (a Google Groups page) the person joins the tester group themselves, and "play" is the Google Play tester link once the test is approved.
  */
 final class Beta {
     private static final String URL_JSON = "https://shadowco17.github.io/bills/beta.json";
@@ -45,9 +46,17 @@ final class Beta {
             h.disconnect();
             if (code != 200 && code != 404) return;   // GitHub hiccup: keep what we have
             JSONObject j = code == 200 ? new JSONObject(text) : new JSONObject();
-            String id = j.optString("id"), form = j.optString("form");
-            boolean ok = j.optBoolean("on") && !id.isEmpty() && (form.startsWith("https://docs.google.com/forms/") || form.startsWith("https://forms.gle/"));
-            prefs(c).edit().putString("beta", ok ? new JSONObject().put("id", id).put("form", form).toString() : "").apply();
+            String id = j.optString("id"), form = j.optString("form"), group = j.optString("group"), play = j.optString("play");
+            boolean formOk = form.startsWith("https://docs.google.com/forms/") || form.startsWith("https://forms.gle/");
+            boolean groupOk = group.startsWith("https://groups.google.com/g/");
+            boolean playOk = play.startsWith("https://play.google.com/");
+            boolean ok = j.optBoolean("on") && !id.isEmpty() && (formOk || groupOk);
+            if (groupOk) id += "-g";   // joining the group is a new step, so people who answered the form are asked once more
+            JSONObject out = new JSONObject().put("id", id);
+            if (formOk) out.put("form", form);
+            if (groupOk) out.put("group", group);
+            if (groupOk && playOk) out.put("play", play);
+            prefs(c).edit().putString("beta", ok ? out.toString() : "").apply();
             if (ok && notify && !id.equals(prefs(c).getString("betaTold", ""))) {
                 told(c, id);
                 Reminders.show(c, NOTIF_ID, TITLE, TEXT);
