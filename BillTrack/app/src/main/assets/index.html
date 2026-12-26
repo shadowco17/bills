@@ -964,8 +964,15 @@ function makeBill({ name, amount, repeat, every, date, count, match }) {
 }
 
 /* ---------- state ---------- */
+/* What the anonymous counter remembers. Setup, "Clear sample data" and restoring a backup must keep it, or the same phone is counted again. */
+function countMarks(a, b) {
+  const m = {};
+  ["pingInstall", "pingPlay", "pingDay"].forEach(k => { const v = a?.[k] || b?.[k]; if (v) m[k] = v; });
+  if (a?.statsOn === false || b?.statsOn === false) m.statsOn = false;   // turned off stays off
+  return m;
+}
 function blankState(keep) {
-  return { sample: false, balance: 0, payFreq: keep?.payFreq || "biweekly", payAnchor: keep?.payAnchor || "", remindTime: keep?.remindTime || "09:00",
+  return { ...countMarks(keep), sample: false, balance: 0, payFreq: keep?.payFreq || "biweekly", payAnchor: keep?.payAnchor || "", remindTime: keep?.remindTime || "09:00",
     groceryBudget: 0, gasBudget: 0, eatBudget: 0, month: curMonth, bills: [], groceries: [], gas: [], eat: [], plans: [], inbox: [],
     stations: keep?.stations || [], income: [], hist: {}, payAmt: keep?.payAmt || 0, gasStation: keep?.gasStation || "",
     calc: keep?.calc ? { ...keep.calc, items: [] } : { state: "", food: 0, other: 0, store: "", items: [] }, bank: keep?.bank || null, sfGuideDone: !!keep?.sfGuideDone, notif: keep?.notif || { recent: [] },
@@ -2974,12 +2981,15 @@ function statsUI() { $("statsOn").setAttribute("aria-pressed", S.statsOn === fal
 let statsBusy = false;   // one at a time, so nobody is counted twice
 async function statsPing() {
   if (S.statsOn === false || !(window.Android && window.Android.http)) return;
+  try { if (window.Android.googleTestPhone && window.Android.googleTestPhone()) return; } catch (e) {}   // Google's test lab phones aren't users
   if (statsBusy) return;
   statsBusy = true;
   try {
-    if (!S.pingInstall) { const r = await http("GET", STATS_BASE + "install.txt"); if (r.status === 200) { S.pingInstall = true; save(); } }
+    // the Google Play version has its own two counters, so APK and Play users can be told apart
+    const play = isPlayBuild(), mark = play ? "pingPlay" : "pingInstall", file = STATS_BASE + (play ? "play-" : "");
+    if (!S[mark]) { const r = await http("GET", file + "install.txt"); if (r.status === 200) { S[mark] = true; save(); } }
     const d = iso(new Date());
-    if (S.pingDay !== d) { const r = await http("GET", STATS_BASE + "active.txt"); if (r.status === 200) { S.pingDay = d; save(); } }
+    if (S.pingDay !== d) { const r = await http("GET", file + "active.txt"); if (r.status === 200) { S.pingDay = d; save(); } }
   } catch (e) {}
   statsBusy = false;
 }
@@ -3213,7 +3223,7 @@ function askRestore(text) {
 function doRestore() {
   if (!restoreData) return;
   const keepBank = S.bank, keepTheme = S.theme;
-  S = Object.assign(restoreData, { bank: keepBank, theme: restoreData.theme ?? keepTheme, setupDone: true, seenVer: S.seenVer });
+  S = Object.assign(restoreData, { bank: keepBank, theme: restoreData.theme ?? keepTheme, setupDone: true, seenVer: S.seenVer }, countMarks(S, restoreData));
   save();
   toast("Backup restored");
   setTimeout(() => location.reload(), 600);
