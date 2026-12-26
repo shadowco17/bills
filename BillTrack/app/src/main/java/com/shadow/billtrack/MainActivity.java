@@ -555,13 +555,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean selfUpdate() { return BuildConfig.SELF_UPDATE; }
 
-        /** true on Google's own test lab phones, which try every app sent to Google Play. They aren't users, so they aren't counted. */
-        @JavascriptInterface
-        public boolean googleTestPhone() {
-            try { return "true".equals(Settings.System.getString(ctx.getContentResolver(), "firebase.test.lab")); }
-            catch (Exception e) { return false; }
-        }
-
         @JavascriptInterface
         public void updateGoBack(String url) { if (BuildConfig.SELF_UPDATE) Updater.goBack(ctx, url, MainActivity.this::sendUpdate); }
 

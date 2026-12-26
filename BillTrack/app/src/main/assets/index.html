@@ -639,8 +639,8 @@ form.add > * { min-width: 0; }
     </div>
     <div class="group" id="dataGroup">
       <h2>Data</h2>
-      <div class="upd-row"><span>Count me as a user</span><button class="check" id="statsOn" type="button" aria-pressed="true" aria-label="Count me as a user"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
-      <p class="note">Helps get Shadow Coin on the Google Play Store. To publish there, Google needs at least 12 people using the app for 14 days in a row. With this on, the app sends one anonymous ping when it's installed and once a day when you open it, so we can count users. <b>No personal data is used or sent if you opt in</b>: no name, account, balance or bill info. Turn it off any time.</p>
+      <div class="upd-row" id="statsRow"><span>Count me as a user</span><button class="check" id="statsOn" type="button" aria-pressed="true" aria-label="Count me as a user"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button></div>
+      <p class="note" id="statsNote">Helps get Shadow Coin on the Google Play Store. To publish there, Google needs at least 12 people using the app for 14 days in a row. With this on, the app sends one anonymous ping when it's installed and once a day when you open it, so we can count users. <b>No personal data is used or sent if you opt in</b>: no name, account, balance or bill info. Turn it off any time.</p>
       <button class="btn danger" id="clearAll" type="button">Clear sample data</button>
     </div>
   </div>
@@ -967,7 +967,7 @@ function makeBill({ name, amount, repeat, every, date, count, match }) {
 /* What the anonymous counter remembers. Setup, "Clear sample data" and restoring a backup must keep it, or the same phone is counted again. */
 function countMarks(a, b) {
   const m = {};
-  ["pingInstall", "pingPlay", "pingDay"].forEach(k => { const v = a?.[k] || b?.[k]; if (v) m[k] = v; });
+  ["pingInstall", "pingDay"].forEach(k => { const v = a?.[k] || b?.[k]; if (v) m[k] = v; });
   if (a?.statsOn === false || b?.statsOn === false) m.statsOn = false;   // turned off stays off
   return m;
 }
@@ -2981,15 +2981,13 @@ function statsUI() { $("statsOn").setAttribute("aria-pressed", S.statsOn === fal
 let statsBusy = false;   // one at a time, so nobody is counted twice
 async function statsPing() {
   if (S.statsOn === false || !(window.Android && window.Android.http)) return;
-  try { if (window.Android.googleTestPhone && window.Android.googleTestPhone()) return; } catch (e) {}   // Google's test lab phones aren't users
+  if (isPlayBuild()) return;   // the Google Play version never counts: Google keeps its own numbers there
   if (statsBusy) return;
   statsBusy = true;
   try {
-    // the Google Play version has its own two counters, so APK and Play users can be told apart
-    const play = isPlayBuild(), mark = play ? "pingPlay" : "pingInstall", file = STATS_BASE + (play ? "play-" : "");
-    if (!S[mark]) { const r = await http("GET", file + "install.txt"); if (r.status === 200) { S[mark] = true; save(); } }
+    if (!S.pingInstall) { const r = await http("GET", STATS_BASE + "install.txt"); if (r.status === 200) { S.pingInstall = true; save(); } }
     const d = iso(new Date());
-    if (S.pingDay !== d) { const r = await http("GET", file + "active.txt"); if (r.status === 200) { S.pingDay = d; save(); } }
+    if (S.pingDay !== d) { const r = await http("GET", STATS_BASE + "active.txt"); if (r.status === 200) { S.pingDay = d; save(); } }
   } catch (e) {}
   statsBusy = false;
 }
@@ -3004,6 +3002,7 @@ const SUPPORT_URL = "https://ko-fi.com/shadow70945"; // set to your Ko-fi / Buy 
 // Google Play version: outside donation links aren't allowed there, so the button only shows in the GitHub app
 const isPlayBuild = () => { try { return !!(window.Android && window.Android.selfUpdate && !window.Android.selfUpdate()); } catch (e) { return false; } };
 if (SUPPORT_ON && SUPPORT_URL.indexOf("YOUR_NAME") < 0 && !isPlayBuild()) $("supportGroup").hidden = false;
+if (isPlayBuild()) { $("statsRow").hidden = true; $("statsNote").hidden = true; }   // nothing to turn off there
 $("supportBtn").addEventListener("click", () => {
   try { window.Android.openUrl(SUPPORT_URL); } catch (e) { window.open(SUPPORT_URL, "_blank"); }
 });

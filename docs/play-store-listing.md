@@ -80,7 +80,7 @@ MAKE IT YOURS
 | Financial info (balances, purchases) | Processed on device only, not collected |
 | Data encrypted in transit | Yes (all connections use HTTPS) |
 | Can users request deletion? | Yes (uninstall or clear storage; nothing is held by the developer) |
-| Anonymous user count | Not personal data: a plain file download with no identifiers, can be turned off |
+| Anonymous user count | Not in the Google Play version since 1.53 (only in the GitHub version) |
 
 ## Permission declarations Google may ask about
 

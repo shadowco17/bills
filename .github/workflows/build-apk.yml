@@ -128,8 +128,3 @@ jobs:
               --title "Usage counter (not an app release)" \
               --notes "Anonymous counters. Each install downloads install.txt once; each device downloads active.txt once a day. No personal data."
           fi
-          # The Google Play version counts by itself. Only add what's missing: replacing a file would set its count back to zero.
-          HAVE="$(gh release view stats --json assets --jq '.assets[].name')"
-          for f in play-install.txt play-active.txt; do
-            echo "$HAVE" | grep -qx "$f" || { echo "Shadow Coin Google Play ping" > "$f"; gh release upload stats "$f"; }
-          done
