@@ -335,6 +335,20 @@ form.add > * { min-width: 0; }
     <div class="row" id="planUseDoneRow" hidden><button class="btn ghost sm" id="planUseUndo" type="button">Undo</button><button class="btn sm" id="planUseMoved" type="button">I moved it</button></div>
   </div>
 
+  <div class="cover-card" id="moveCard" hidden role="status" style="border-color:var(--teal-deep);background:var(--surface-2)">
+    <b style="font-size:16px">Shadow Coin is moving to Google Play</b>
+    <div>New versions come out on Google Play from now on. This downloaded app keeps working, but it won't get new features. Switching takes about 5 minutes and your bills come with you:</div>
+    <ol style="margin:0;padding-left:20px;display:grid;gap:8px">
+      <li><b>Back up your bills.</b> Do this first. Uninstalling without a backup deletes them.<div class="row" style="justify-content:flex-start;margin-top:6px"><button class="btn sm" id="moveBackup" type="button">Back up now</button></div><p class="note" id="moveBacked" hidden style="margin:6px 0 0"></p></li>
+      <li><b>Join the tester group</b> with the Gmail you use for the Play Store.<div class="row" style="justify-content:flex-start;margin-top:6px"><button class="btn ghost sm" id="moveGroup" type="button">Join the group</button></div></li>
+      <li><b>Open Google Play</b> and tap Become a tester.<div class="row" style="justify-content:flex-start;margin-top:6px"><button class="btn ghost sm" id="movePlay" type="button">Open Google Play</button></div></li>
+      <li><b>Uninstall this app</b>, then install Shadow Coin from Google Play.</li>
+      <li>On the welcome screen, tap <b>I'm moving from the old app</b>. If you link your bank, link it again.</li>
+    </ol>
+    <p class="note" style="margin:0">Google Play has it in the United States only for now. If step 3 says the app isn't available, stay on this one and try again later.</p>
+    <div class="row"><button class="btn ghost sm" id="moveLater" type="button">Remind me in a week</button></div>
+  </div>
+
   <div class="cover-card" id="betaCard" hidden role="status" style="border-color:var(--teal-deep);background:var(--surface-2)">
     <div id="betaAsk" style="display:grid;gap:8px">
       <b style="font-size:16px">Help get Shadow Coin on Google Play</b>
@@ -2922,12 +2936,12 @@ function betaUI() {
 function betaSet(state) {
   if (betaNow.preview) betaNow.state = state;
   else { S.beta = { id: betaNow.id, state }; save(); }
-  betaUI();
+  betaUI(); moveUI();
 }
 window.__beta = () => {
   if (betaNow && betaNow.preview) return;
   let j = null; try { j = JSON.parse(window.Android.betaInfo() || "null"); } catch (e) {}
-  betaNow = j; betaUI();
+  betaNow = j; betaUI(); moveUI();
   if (j) window.Android.betaTold(j.id);   // seen here, so no notification needed
 };
 $("betaYes").addEventListener("click", () => { const f = betaNow.group || betaNow.form; betaSet("form"); try { autoBackup(true); } catch (e) {} try { window.Android.openUrl(f); } catch (e) {} });
@@ -2936,7 +2950,26 @@ $("betaDone").addEventListener("click", () => { if (betaNow.group) { betaSet("jo
 $("betaPlayOpen").addEventListener("click", () => { try { autoBackup(true); } catch (e) {} try { window.Android.openUrl(betaNow.play); } catch (e) {} });
 $("betaPlayDone").addEventListener("click", () => { betaSet("done"); toast("Thanks for helping!"); });
 $("betaNo").addEventListener("click", () => { betaSet("no"); toast("No problem"); });
+/* ---------- the downloaded app is moving to Google Play (never shown in the Google Play version) ---------- */
+const MOVE_GROUP = "https://groups.google.com/g/shadowcoin-testers", MOVE_PLAY = "https://play.google.com/apps/testing/com.shadow.billtrack";
+let movePreview = false;
+function moveOn() { return movePreview || (canUpdate() && !(has2("testBuild") && window.Android.testBuild())); }
+function moveUI() {
+  $("moveCard").hidden = !moveOn() || (!movePreview && Date.now() < (S.moveLater || 0));
+  if (moveOn() && !movePreview) $("betaCard").hidden = true;   // this card has the same steps, so don't show both
+}
+$("moveBackup").addEventListener("click", () => {
+  if (S.sample) { $("moveBacked").textContent = "You only have sample data, so there's nothing to back up."; $("moveBacked").hidden = false; return; }
+  let where = ""; try { where = A().backupAuto("ShadowCoin-auto-backup.json", backupJson()); } catch (e) {}   // even if weekly backups are off
+  $("moveBacked").textContent = where ? "Backed up to your phone's Download/ShadowCoin folder. Changes you make after this need a new backup." : "The backup didn't work, so don't uninstall yet. Try Settings, then Backup.";
+  $("moveBacked").hidden = false;
+  if (where) { S.lastAutoBackup = Date.now(); S.lastAutoWhere = where; save(); renderBackup(); }
+});
+$("moveGroup").addEventListener("click", () => { try { window.Android.openUrl(MOVE_GROUP); } catch (e) {} });
+$("movePlay").addEventListener("click", () => { try { window.Android.openUrl(MOVE_PLAY); } catch (e) {} });
+$("moveLater").addEventListener("click", () => { if (movePreview) movePreview = false; else { S.moveLater = Date.now() + 7 * DAY; save(); } moveUI(); });
 if (has2("betaCheck") && canUpdate()) { window.__beta(); window.Android.betaCheck(); }
+moveUI();
 
 /* ---------- go back to the previous version ---------- */
 $("updBack").addEventListener("click", () => { $("updBackAsk").hidden = false; updUI(); });
@@ -3645,6 +3678,7 @@ const WHATS_NEW = [
   ["Help us reach Google Play", "To list Shadow Coin on the Play Store, Google needs 12 people using it for 14 days. The app now sends an anonymous daily ping so we can count users. No personal data is used or sent. Turn it off in Settings → Data."]
 ];
 function appVer() { try { return A() && A().appVersion ? A().appVersion() : "web"; } catch (e) { return "web"; } }
+if (moveOn()) WHATS_NEW.unshift(["Shadow Coin is moving to Google Play", "New versions come out on Google Play from now on. The Overview shows how to switch and bring your bills with you. Back up before you uninstall this app."]);
 function maybeWhatsNew() {
   const v = appVer();
   if (S.seenVer === v) return;
